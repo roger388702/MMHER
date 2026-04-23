@@ -1,0 +1,2816 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https://cdn.tailwindcss.com https://cdnjs.cloudflare.com; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self';">
+<title>ED Handover</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  // PDF.js worker — 從同一 CDN 載,不會傳 PDF 出去
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+</script>
+<style>
+  :root {
+    --bg: #0F0F10;
+    --card: #1C1C1F;
+    --border: #27272A;
+    --text: #E4E4E7;
+    --muted: #71717A;
+    --muted2: #A1A1AA;
+    --primary: #3B82F6;
+    --critical: #EF4444;
+    --urgent: #F59E0B;
+    --routine: #10B981;
+    --waiting: #6B7280;
+  }
+  html, body {
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif;
+    font-size: 16px; line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 14px; border-radius: 6px; font-size: 14px; cursor: pointer;
+    background: #2A2A2E; color: var(--text); border: 1px solid var(--border);
+    transition: background 0.1s;
+  }
+  .btn:hover { background: #3A3A3E; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: white; }
+  .btn-primary:hover { background: #2563EB; }
+  .btn-danger { background: var(--critical); border-color: var(--critical); color: white; }
+  .btn-danger:hover { background: #DC2626; }
+  .btn-ghost { background: transparent; }
+  .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+  .btn-sm { padding: 4px 10px; font-size: 13px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px;
+  }
+  input:not([type=checkbox]):not([type=radio]), textarea, select {
+    background: #0A0A0B; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; font-size: 15px; width: 100%;
+    font-family: inherit;
+  }
+  textarea { min-height: 100px; resize: vertical; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); border-color: var(--primary); }
+  /* 任務 checkbox — 方框,綠勾,與病人圓形查房圖示視覺區隔 */
+  input[type="checkbox"].task-check {
+    appearance: none; -webkit-appearance: none;
+    width: 18px; height: 18px; margin: 0;
+    border: 1.5px solid #52525b; border-radius: 4px;
+    background: transparent; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  input[type="checkbox"].task-check:checked {
+    background: #10B981; border-color: #10B981;
+  }
+  input[type="checkbox"].task-check:checked::after {
+    content: '✓'; color: white; font-size: 13px; font-weight: 900; line-height: 1;
+  }
+  /* 任務文字配合 checked 狀態 */
+  .task-text.done { text-decoration: line-through; color: var(--muted); }
+  /* 病人卡片上的小型任務 row(修正 3) */
+  .card-task {
+    display: flex; align-items: center; gap: 6px; padding: 2px 0;
+    font-size: 13px;
+  }
+  .card-task .task-text {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    cursor: pointer; padding: 1px 3px; border-radius: 3px;
+  }
+  .card-task .task-text:hover { background: rgba(255,255,255,0.06); }
+  .card-task input.task-text-edit {
+    flex: 1; min-width: 0;
+    background: #0F0F10;
+    border: 1px solid var(--primary);
+    color: var(--text);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: inherit;
+    width: auto;
+  }
+  .card-task-more {
+    color: var(--muted2); font-size: 12px; padding: 2px 0 0 24px;
+    cursor: pointer;
+  }
+  .card-task-more:hover { color: var(--primary); }
+  .no-tasks { color: var(--muted); font-size: 12px; }
+  /* Quick-add task row at bottom of each card */
+  .quick-add-task {
+    display: flex; gap: 4px; align-items: center;
+    padding-top: 6px; margin-top: 6px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .quick-add-task select.task-type-select,
+  .quick-add-task input.task-custom-input {
+    flex: 1; min-width: 0;
+    background: #0A0A0B;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    width: auto;
+  }
+  .quick-add-task button.task-add-btn {
+    background: var(--primary);
+    color: white; border: none;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .quick-add-task button.task-add-btn:hover { background: #2563EB; }
+  label { display: block; color: var(--muted2); font-size: 13px; margin-bottom: 4px; }
+  .muted { color: var(--muted); }
+  .muted2 { color: var(--muted2); }
+  .chip {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 600;
+  }
+  .chip-critical { background: #7F1D1D; color: #FECACA; }
+  .chip-urgent   { background: #78350F; color: #FDE68A; }
+  .chip-routine  { background: #064E3B; color: #A7F3D0; }
+  .chip-waiting  { background: #374151; color: #D1D5DB; }
+  .bar-critical { border-left: 4px solid var(--critical); }
+  .bar-urgent   { border-left: 4px solid var(--urgent); }
+  .bar-routine  { border-left: 4px solid var(--routine); }
+  .bar-waiting  { border-left: 4px solid var(--waiting); }
+  .nav-btn {
+    padding: 6px 12px; border-radius: 6px; color: var(--text);
+    background: transparent; border: 1px solid transparent; cursor: pointer;
+    font-size: 14px;
+  }
+  .nav-btn:hover { background: #2A2A2E; }
+  .nav-btn.active { background: var(--primary); color: white; }
+  .kanban-col {
+    background: #15151A; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px; min-width: 0;
+  }
+  .kanban-header {
+    padding: 6px 10px; border-radius: 6px; margin-bottom: 10px;
+    font-weight: 600; font-size: 14px;
+  }
+  .patient-card {
+    background: var(--card); border-radius: 6px; padding: 10px 12px;
+    margin-bottom: 8px; cursor: pointer;
+  }
+  .patient-card:hover { outline: 1px solid var(--primary); }
+  .overdue { animation: overdueBlink 1.6s ease-in-out infinite; }
+  @keyframes overdueBlink {
+    0%, 100% { color: var(--critical); }
+    50% { color: #FCA5A5; }
+  }
+  /* 主訴截斷 */
+  .truncate-1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .truncate-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  /* 全病人池 table */
+  table.pt { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.pt th { text-align: left; padding: 10px 12px; background: #15151A; color: var(--muted2); font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--border); }
+  table.pt td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.pt tr:hover td { background: #1A1A1E; }
+  table.pt tr.in-list td:first-child { border-left: 4px solid #10B981; }
+  table.pt tr.in-list { background: #0F1914; }
+  /* 查房狀態邊框(覆寫 .bar-* 的優先度邊框) */
+  .patient-card.unvisited { border-left: 4px solid #3B82F6; }
+  .patient-card.visited   { border-left: 4px solid #4B5563; }
+  .visit-icon {
+    display:inline-block; cursor:pointer; user-select:none;
+    padding: 0 2px; font-size: 16px; vertical-align: middle;
+  }
+  .visit-icon:hover { filter: brightness(1.3); }
+  .pin-btn {
+    background:transparent; border:none; cursor:pointer;
+    color: var(--muted2); font-size: 13px; padding: 2px 4px;
+  }
+  .pin-btn:hover { color: var(--text); }
+  /* Drag states */
+  .patient-card[draggable=true] { cursor: grab; }
+  .patient-card[draggable=true]:active { cursor: grabbing; }
+  .patient-card.dragging { opacity: 0.4; }
+  .kanban-col.drop-target { background: #1A2030; outline: 2px dashed var(--primary); }
+  /* Global task list */
+  .gtask-row {
+    display: grid; grid-template-columns: 30px 70px 130px 1fr;
+    gap: 8px; align-items: center;
+    padding: 8px 10px; border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .gtask-row:hover { background: #1A1A1E; }
+  .gtask-row.completed .gtask-desc { text-decoration: line-through; color: var(--muted); }
+  .gtask-desc { cursor: pointer; }
+  .gtask-desc:hover { color: var(--primary); }
+  .table-row { display: grid; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .table-header { display: grid; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--muted2); font-size: 13px; font-weight: 600; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; background: var(--card);
+    border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px;
+    z-index: 1000; opacity: 0; transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    display: flex; align-items: center; justify-content: center; z-index: 500;
+  }
+  .modal {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 20px; max-width: 500px; width: 90%;
+  }
+  pre.his-block {
+    background: #0A0A0B; border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px; white-space: pre-wrap; word-break: break-word; font-size: 14px;
+    font-family: "Menlo", "Consolas", "Microsoft JhengHei", monospace;
+    color: var(--muted2); max-height: 260px; overflow: auto;
+  }
+  .section-title { font-size: 14px; color: var(--muted2); margin: 14px 0 6px; font-weight: 600; }
+  .sidebar-btn {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 10px 12px; border-radius: 6px; color: var(--text);
+    background: transparent; border: none; cursor: pointer; text-align: left;
+    font-size: 15px;
+  }
+  .sidebar-btn:hover { background: #2A2A2E; }
+  .sidebar-btn.active { background: var(--primary); color: white; }
+  .tag { background: #27272A; padding: 2px 8px; border-radius: 4px; font-size: 12px; color: var(--muted2); }
+</style>
+</head>
+<body>
+<div id="app" class="min-h-screen"></div>
+<div id="toast" class="toast"></div>
+<div id="modal-root"></div>
+
+<script>
+(function () {
+'use strict';
+
+/* ================================================================
+   Module: UTILS
+   ================================================================ */
+const U = (() => {
+  const uuid = () => (crypto.randomUUID
+    ? crypto.randomUUID()
+    : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+        (c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)));
+
+  const nowIso = () => new Date().toISOString();
+
+  const escapeHtml = (s) => {
+    if (s == null) return '';
+    return String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  };
+
+  const toast = (msg, ms=1800) => {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove('show'), ms);
+  };
+
+  const humanize = (iso) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    const s = Math.floor((Date.now() - d) / 1000);
+    if (s < 60) return '剛剛';
+    if (s < 3600) return Math.floor(s/60) + ' 分前';
+    if (s < 86400) return Math.floor(s/3600) + ' 小時前';
+    return d.toLocaleString('zh-TW', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'});
+  };
+
+  const debounce = (fn, wait) => {
+    let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); };
+  };
+
+  return { uuid, nowIso, escapeHtml, toast, humanize, debounce };
+})();
+
+/* ================================================================
+   Module: CONSTANTS
+   ================================================================ */
+// 三階優先度 — 內部值仍用英文,UI 顯示中文
+const PR = {
+  CRITICAL: 'critical', URGENT: 'urgent', ROUTINE: 'routine',
+  ALL: ['critical', 'urgent', 'routine'],
+  LABEL: { critical: '🔴 優先', urgent: '🟡 一般', routine: '🟢 次要' },
+  SHORT: { critical: '[優先]', urgent: '[一般]', routine: '[次要]' },
+  ICON:  { critical: '🔴', urgent: '🟡', routine: '🟢' },
+  COLOR: { critical: '#EF4444', urgent: '#F59E0B', routine: '#10B981' },
+  CHIP:  { critical: 'chip-critical', urgent: 'chip-urgent', routine: 'chip-routine' },
+  BAR:   { critical: 'bar-critical', urgent: 'bar-urgent', routine: 'bar-routine' },
+  // 讀 DB 時若遇到舊的 'waiting' 值,落回 routine
+  normalize: (v) => ['critical', 'urgent', 'routine'].includes(v) ? v : 'routine',
+};
+
+/* ================================================================
+   Module: CRYPTO
+   PBKDF2(password + salt, 100k iter) → AES-GCM key
+   ================================================================ */
+const C = (() => {
+  const subtle = crypto.subtle;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const PBKDF_ITERATIONS = 100000;
+  const VERIFY_PLAINTEXT = 'VERIFY_OK::ed-handover';
+
+  const genSalt = () => crypto.getRandomValues(new Uint8Array(16));
+  const genIv = () => crypto.getRandomValues(new Uint8Array(12));
+
+  async function deriveKey(password, salt) {
+    const baseKey = await subtle.importKey(
+      'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
+    );
+    return subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: PBKDF_ITERATIONS, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false, ['encrypt', 'decrypt']
+    );
+  }
+
+  async function encryptString(key, plaintext) {
+    if (plaintext == null || plaintext === '') return null;
+    const iv = genIv();
+    const ct = await subtle.encrypt({name:'AES-GCM', iv}, key, enc.encode(plaintext));
+    // Store as {iv: Uint8Array, data: ArrayBuffer}; IndexedDB can hold both.
+    return { iv: iv, data: new Uint8Array(ct) };
+  }
+
+  async function decryptString(key, payload) {
+    if (!payload) return '';
+    try {
+      const pt = await subtle.decrypt({name:'AES-GCM', iv: payload.iv}, key, payload.data);
+      return dec.decode(pt);
+    } catch (_e) {
+      return '[decrypt error]';
+    }
+  }
+
+  async function makeVerifyToken(key) {
+    return encryptString(key, VERIFY_PLAINTEXT);
+  }
+
+  async function checkVerify(key, token) {
+    if (!token) return false;
+    try {
+      const pt = await decryptString(key, token);
+      return pt === VERIFY_PLAINTEXT;
+    } catch (_e) { return false; }
+  }
+
+  return { genSalt, deriveKey, encryptString, decryptString, makeVerifyToken, checkVerify, PBKDF_ITERATIONS };
+})();
+
+/* ================================================================
+   Module: STORAGE (IndexedDB)
+   Stores: patients, tasks, meta
+   ================================================================ */
+const DB = (() => {
+  const DB_NAME = 'ed-handover';
+  const DB_VERSION = 1;
+  let db = null;
+
+  function open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('patients')) {
+          const ps = d.createObjectStore('patients', {keyPath: 'id'});
+          ps.createIndex('bed', 'bed', {unique: false});
+          ps.createIndex('in_my_list', 'in_my_list', {unique: false});
+          ps.createIndex('discharged', 'discharged', {unique: false});
+        }
+        if (!d.objectStoreNames.contains('tasks')) {
+          const ts = d.createObjectStore('tasks', {keyPath: 'id'});
+          ts.createIndex('patient_id', 'patient_id', {unique: false});
+        }
+        if (!d.objectStoreNames.contains('meta')) {
+          d.createObjectStore('meta', {keyPath: 'key'});
+        }
+      };
+      req.onsuccess = () => { db = req.result; resolve(db); };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function tx(stores, mode='readonly') {
+    return db.transaction(stores, mode);
+  }
+
+  function req2p(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function metaGet(key) {
+    const r = tx('meta').objectStore('meta').get(key);
+    const row = await req2p(r);
+    return row ? row.value : null;
+  }
+
+  async function metaSet(key, value) {
+    const r = tx('meta', 'readwrite').objectStore('meta').put({key, value});
+    await req2p(r);
+  }
+
+  async function metaDelete(key) {
+    const r = tx('meta', 'readwrite').objectStore('meta').delete(key);
+    await req2p(r);
+  }
+
+  async function hasMasterPassword() {
+    const salt = await metaGet('salt');
+    const token = await metaGet('verify_token');
+    return !!(salt && token);
+  }
+
+  async function touchActivity() {
+    await metaSet('last_activity_at', U.nowIso());
+  }
+
+  // wait for tx oncomplete, not just request success — otherwise a later read-tx
+  // may open before the write-tx commits and miss the data.
+  function txPut(storeName, obj) {
+    return new Promise((resolve, reject) => {
+      const t = tx(storeName, 'readwrite');
+      const r = t.objectStore(storeName).put(obj);
+      r.onerror = () => reject(r.error);
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error || new Error('tx error'));
+      t.onabort = () => reject(t.error || new Error('tx aborted'));
+    });
+  }
+
+  async function putPatient(p) {
+    console.log('[DB] putPatient', p.id, 'bed=', p.bed);
+    await txPut('patients', p);
+  }
+
+  async function getPatientRaw(id) {
+    const r = tx('patients').objectStore('patients').get(id);
+    return req2p(r);
+  }
+
+  async function allPatientsRaw() {
+    const r = tx('patients').objectStore('patients').getAll();
+    return req2p(r);
+  }
+
+  async function allTasksRaw() {
+    const r = tx('tasks').objectStore('tasks').getAll();
+    return req2p(r);
+  }
+
+  async function deletePatient(id) {
+    const r = tx('patients', 'readwrite').objectStore('patients').delete(id);
+    await req2p(r);
+    // cascade delete tasks
+    const tstore = tx('tasks', 'readwrite').objectStore('tasks');
+    const idx = tstore.index('patient_id');
+    const cursorReq = idx.openCursor(IDBKeyRange.only(id));
+    await new Promise((res, rej) => {
+      cursorReq.onsuccess = (e) => {
+        const c = e.target.result;
+        if (c) { c.delete(); c.continue(); } else res();
+      };
+      cursorReq.onerror = () => rej(cursorReq.error);
+    });
+  }
+
+  async function putTask(t) {
+    console.log('[DB] putTask', t.id, 'patient=', t.patient_id, 'priority=', t.priority);
+    await txPut('tasks', t);
+  }
+
+  async function getTasksByPatient(patientId) {
+    const store = tx('tasks').objectStore('tasks');
+    const idx = store.index('patient_id');
+    const r = idx.getAll(IDBKeyRange.only(patientId));
+    const tasks = await req2p(r);
+    console.log('[DB] getTasksByPatient', patientId, '→', tasks.length, 'tasks');
+    return tasks;
+  }
+
+  async function deleteTask(id) {
+    const r = tx('tasks', 'readwrite').objectStore('tasks').delete(id);
+    await req2p(r);
+  }
+
+  async function purgeAllData() {
+    // wipe patients + tasks, preserve master password (salt + verify_token)
+    await req2p(tx('patients', 'readwrite').objectStore('patients').clear());
+    await req2p(tx('tasks', 'readwrite').objectStore('tasks').clear());
+    // clear activity metas but keep salt + verify_token
+    const keys = await req2p(tx('meta').objectStore('meta').getAllKeys());
+    const store = tx('meta', 'readwrite').objectStore('meta');
+    for (const k of keys) {
+      if (k !== 'salt' && k !== 'verify_token') {
+        await req2p(store.delete(k));
+      }
+    }
+  }
+
+  async function wipeEverything() {
+    await req2p(tx('patients', 'readwrite').objectStore('patients').clear());
+    await req2p(tx('tasks', 'readwrite').objectStore('tasks').clear());
+    await req2p(tx('meta', 'readwrite').objectStore('meta').clear());
+  }
+
+  return {
+    open, metaGet, metaSet, metaDelete, hasMasterPassword, touchActivity,
+    putPatient, getPatientRaw, allPatientsRaw, deletePatient,
+    putTask, getTasksByPatient, allTasksRaw, deleteTask,
+    purgeAllData, wipeEverything,
+  };
+})();
+
+/* ================================================================
+   Module: PATIENT REPO (encrypted wrapper)
+   ================================================================ */
+const Repo = (() => {
+  async function encryptPatient(key, p) {
+    const out = Object.assign({}, p);
+    out.name_enc = await C.encryptString(key, p.name || '');
+    out.chart_no_enc = await C.encryptString(key, p.chart_no || '');
+    delete out.name;
+    delete out.chart_no;
+    return out;
+  }
+
+  async function decryptPatient(key, p) {
+    if (!p) return null;
+    const out = Object.assign({}, p);
+    out.name = await C.decryptString(key, p.name_enc);
+    out.chart_no = await C.decryptString(key, p.chart_no_enc);
+    delete out.name_enc;
+    delete out.chart_no_enc;
+    // 舊資料可能還有 priority='waiting',統一落回 routine
+    out.priority = PR.normalize(out.priority);
+    // 舊資料可能缺 visited / sort_order / chief_complaint_edited
+    if (out.visited == null) out.visited = !!out.manually_added;
+    if (out.sort_order == null) {
+      const n = parseInt(out.bed, 10);
+      out.sort_order = Number.isFinite(n) ? n : 999900;
+    }
+    if (out.chief_complaint_edited == null) out.chief_complaint_edited = false;
+    return out;
+  }
+
+  async function save(p) {
+    const key = App.getKey();
+    if (!key) throw new Error('no key');
+    const enc = await encryptPatient(key, p);
+    await DB.putPatient(enc);
+  }
+
+  async function get(id) {
+    const key = App.getKey();
+    const raw = await DB.getPatientRaw(id);
+    return decryptPatient(key, raw);
+  }
+
+  async function all() {
+    const key = App.getKey();
+    const raws = await DB.allPatientsRaw();
+    return Promise.all(raws.map(r => decryptPatient(key, r)));
+  }
+
+  async function listInMyList() {
+    return (await all()).filter(p => p.in_my_list && !p.discharged);
+  }
+
+  async function listPool() {
+    return (await all()).filter(p => !p.discharged);
+  }
+
+  async function listDischarged() {
+    return (await all()).filter(p => p.discharged);
+  }
+
+  async function update(id, patch) {
+    const p = await get(id);
+    if (!p) return;
+    Object.assign(p, patch, { last_edited_at: U.nowIso() });
+    await save(p);
+    await DB.touchActivity();
+  }
+
+  // 快速 patch 非加密欄位(避免 decrypt/encrypt 成本 — 用於拖曳排序等批次更新)
+  // 絕不能用來改 name / chart_no
+  async function updateFieldsRaw(id, patch) {
+    const raw = await DB.getPatientRaw(id);
+    if (!raw) return;
+    if ('name' in patch || 'chart_no' in patch) {
+      throw new Error('updateFieldsRaw cannot change encrypted fields');
+    }
+    Object.assign(raw, patch, { last_edited_at: U.nowIso() });
+    await DB.putPatient(raw);
+  }
+
+  async function findByBedAndChart(bed, chartNo) {
+    const all_ = await all();
+    return all_.find(p => p.bed === bed && p.chart_no === chartNo);
+  }
+
+  async function deletePatient(id) { await DB.deletePatient(id); }
+
+  async function countOpenTasks(patientId) {
+    const tasks = await DB.getTasksByPatient(patientId);
+    return tasks.filter(t => !t.completed).length;
+  }
+
+  async function tasks(patientId) { return DB.getTasksByPatient(patientId); }
+
+  async function saveTask(t) { return DB.putTask(t); }
+
+  async function deleteTask(id) { return DB.deleteTask(id); }
+
+  function newPatient(partial) {
+    const base = Object.assign({
+      id: U.uuid(),
+      bed: '', chart_no: '', name: '',
+      age: null, gender: null, triage_level: null,
+      arrival_time: null, attending_doctor: null,
+      vital_signs: '', chief_complaint: '', abnormal_report: '',
+      diagnosis: '', his_status: '', his_plan: '',
+      chief_complaint_edited: false,  // 使用者編輯過 CC → import 時不覆蓋
+      in_my_list: false, discharged: false, discharged_at: null,
+      manually_added: false,
+      priority: PR.ROUTINE,
+      handover_notes: null,  // legacy,保留欄位但不再使用(migration v2 已併入 CC)
+      visited: false, visited_at: null,
+      sort_order: null,
+      imported_at: U.nowIso(), last_edited_at: U.nowIso(),
+    }, partial || {});
+    // 手動新增的病人,預設已查房(收病人當下就已看過)
+    if (base.manually_added && (partial == null || partial.visited == null)) {
+      base.visited = true;
+      base.visited_at = base.visited_at || U.nowIso();
+    }
+    // sort_order 預設 = 床號轉數字;非數字床號放大值
+    if (base.sort_order == null) {
+      const n = parseInt(base.bed, 10);
+      base.sort_order = Number.isFinite(n) ? n : 999900;
+    }
+    return base;
+  }
+
+  function newTask(partial) {
+    return Object.assign({
+      id: U.uuid(),
+      patient_id: '', description: '',
+      priority: PR.ROUTINE,
+      responsible: 'me',
+      sort_order: null,  // null = 自動排序;數字 = 手動排序位置
+      completed: false, completed_at: null,
+      created_at: U.nowIso(), updated_at: U.nowIso(),
+    }, partial || {});
+  }
+
+  return {
+    save, get, all, listInMyList, listPool, listDischarged,
+    update, updateFieldsRaw, findByBedAndChart, deletePatient, countOpenTasks,
+    tasks, saveTask, deleteTask, newPatient, newTask,
+  };
+})();
+
+/* ================================================================
+   Module: PDF PARSER (馬偕格式)
+   ================================================================ */
+const Parser = (() => {
+  // 床號可為純數字(101)或字母+數字(M06 / X097 / X462 等)
+  // 姓名可能因 PDF 字元間距而含空白(如「郭 純 ｘ」),用非貪婪 .+? 吃到 男/女 前
+  const HEADER_RE = /^\s*([A-Z0-9]+)\s+(\d+)\s+(.+?)\s+([男女])\s+(\d+)\s*[,，]?\s*(?:(\d+)\s*級)?/;
+  const ARRIVAL_RE = /(\d{3,4})\/(\d{1,2})\/(\d{1,2})\s*(上午|下午)?\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/;
+  const BP_LINE_RE = /BP[:：][^\n]*/i;
+  const SPO2_LINE_RE = /(?:SPO2|SpO2|spo2)[:：]?\s*\d[^\n]*/i;
+  const PAGE_BANNER_RE = /馬偕醫院.*?交班表/;
+  const DOCTOR_RE = /Dr\.?\s*([^\s,，]+)/;
+  const BLOCK_RE = /【(主訴|異常報告|狀態|計劃|診斷)】\s*[:：]?\s*/g;
+  // Tight patterns — MUST match whole cell content to treat as column-header row.
+  // Avoids eating data rows that contain 【主訴】 etc.
+  const COL_HEADER_CELL_RE = {
+    col1: /^\s*病患基本資料\s*$/,
+    col2: /^\s*主訴.*病情現況.*初步檢查.*$/,
+    col3: /^\s*後續診療計劃\s*$/,
+  };
+
+  function splitBlocks(text) {
+    const out = {};
+    const matches = [...text.matchAll(BLOCK_RE)];
+    for (let i = 0; i < matches.length; i++) {
+      const m = matches[i];
+      const next = matches[i+1];
+      const start = m.index + m[0].length;
+      const end = next ? next.index : text.length;
+      out[m[1]] = text.substring(start, end).trim();
+    }
+    return out;
+  }
+
+  function parseArrival(text) {
+    const m = ARRIVAL_RE.exec(text);
+    if (!m) return null;
+    try {
+      let y = parseInt(m[1], 10);
+      if (y < 1911) y += 1911;
+      const mth = parseInt(m[2], 10);
+      const d = parseInt(m[3], 10);
+      let H = parseInt(m[5], 10);
+      const M = parseInt(m[6], 10);
+      const S = m[7] ? parseInt(m[7], 10) : 0;
+      if (m[4] === '下午' && H < 12) H += 12;
+      if (m[4] === '上午' && H === 12) H = 0;
+      return new Date(y, mth-1, d, H, M, S).toISOString();
+    } catch (e) { return null; }
+  }
+
+  function parseCol1(text) {
+    const out = {
+      bed: null, chart_no: null, name: null, gender: null, age: null,
+      triage_level: null, attending_doctor: null, arrival_time: null,
+      vital_signs: '', diagnosis: '',
+    };
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      const m = HEADER_RE.exec(line);
+      if (m) {
+        out.bed = m[1];
+        out.chart_no = m[2];
+        out.name = m[3];
+        out.gender = m[4] === '男' ? 'M' : 'F';
+        out.age = parseInt(m[5], 10);
+        if (m[6]) out.triage_level = parseInt(m[6], 10);
+        break;
+      }
+    }
+    out.arrival_time = parseArrival(text);
+    // Vitals:掃 lines 找 BP 那行和 SPO2 那行(可能分開兩列),分別擷取後合併
+    let bpLine = '', spo2Line = '';
+    for (const line of lines) {
+      if (!bpLine) {
+        const mb = BP_LINE_RE.exec(line);
+        if (mb) bpLine = mb[0].trim();
+      }
+      if (!spo2Line) {
+        const ms = SPO2_LINE_RE.exec(line);
+        if (ms) spo2Line = ms[0].trim();
+      }
+      if (bpLine && spo2Line) break;
+    }
+    if (bpLine && spo2Line && bpLine !== spo2Line) {
+      // 避免重複:若 bpLine 已有 "SPO2:" 但沒數字(空值),去掉該尾巴再接 spo2Line
+      const cleaned = bpLine.replace(/[,，]?\s*SPO2\s*[:：]?\s*$/i, '').trim();
+      out.vital_signs = (cleaned + ' ' + spo2Line).replace(/\s+/g, ' ').trim();
+    } else {
+      out.vital_signs = (bpLine || spo2Line || '').replace(/\s+/g, ' ').trim();
+    }
+    const dm = DOCTOR_RE.exec(text);
+    if (dm) out.attending_doctor = dm[1].replace(/[,，]$/, '');
+    const blocks = splitBlocks(text);
+    if (blocks['診斷']) out.diagnosis = blocks['診斷'];
+    return out;
+  }
+
+  function parseCol2(text) {
+    const b = splitBlocks(text);
+    return { chief_complaint: b['主訴'] || '', abnormal_report: b['異常報告'] || '' };
+  }
+
+  function parseCol3(text) {
+    const b = splitBlocks(text);
+    return { his_status: b['狀態'] || '', his_plan: b['計劃'] || '' };
+  }
+
+  // 主要方法:抓 PDF 原生的欄位標題當 X 錨點
+  // 馬偕 HIS 每頁頂端都有「病患基本資料 / 主訴... / 後續診療計劃」三個 header
+  const HEADER_PATTERNS = {
+    col1: /^\s*病患基本資料\s*$/,
+    col2: /主訴.*病情現況.*初步檢查/,
+    col3: /^\s*後續診療計劃\s*$/,
+  };
+
+  function detectColumnsFromHeaders(items) {
+    let x1 = Infinity, x2 = Infinity, x3 = Infinity;
+    for (const it of items) {
+      const t = it.text || '';
+      if (HEADER_PATTERNS.col1.test(t)) x1 = Math.min(x1, it.x);
+      if (HEADER_PATTERNS.col2.test(t)) x2 = Math.min(x2, it.x);
+      if (HEADER_PATTERNS.col3.test(t)) x3 = Math.min(x3, it.x);
+    }
+    if (x2 < Infinity && x3 < Infinity) {
+      // 往左留 10pt buffer,讓 cell 內縮的 data 仍歸到正確欄
+      return {
+        col1End: x2 - 10,
+        col2End: x3 - 10,
+        source: 'headers',
+        headerX: [x1 < Infinity ? x1 : null, x2, x3],
+      };
+    }
+    return null;
+  }
+
+  // Fallback:histogram-based detection(若 PDF 沒有標準 header)
+  function detectColumnsFromHistogram(items) {
+    if (items.length === 0) return { col1End: 200, col2End: 400, source: 'fallback' };
+    const maxX = Math.max(...items.map(it => it.x + (it.w || 0)));
+    const bins = new Map();
+    for (const it of items) {
+      const b = Math.floor(it.x / 10) * 10;
+      bins.set(b, (bins.get(b) || 0) + 1);
+    }
+    const MIN_GAP = 80;
+    const byCount = [...bins.entries()]
+      .map(([x, c]) => ({x, count: c}))
+      .sort((a, b) => b.count - a.count);
+    const peaks = [];
+    for (const b of byCount) {
+      if (b.count < 2) continue;
+      if (peaks.every(p => Math.abs(b.x - p.x) >= MIN_GAP)) {
+        peaks.push(b);
+        if (peaks.length >= 3) break;
+      }
+    }
+    peaks.sort((a, b) => a.x - b.x);
+    if (peaks.length < 3) {
+      return { col1End: maxX / 3, col2End: maxX * 2 / 3, source: 'thirds' };
+    }
+    return {
+      col1End: (peaks[0].x + peaks[1].x) / 2,
+      col2End: (peaks[1].x + peaks[2].x) / 2,
+      source: 'histogram',
+    };
+  }
+
+  function detectColumnBoundaries(items) {
+    return detectColumnsFromHeaders(items) || detectColumnsFromHistogram(items);
+  }
+
+  // ---- 用 PDF.js 抽文字並重建三欄 ----
+  async function extractRawRows(arrayBuffer) {
+    if (!window.pdfjsLib) throw new Error('PDF.js not loaded');
+    const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+    const allItems = [];
+    const numPages = pdf.numPages;
+    for (let pn = 1; pn <= numPages; pn++) {
+      const page = await pdf.getPage(pn);
+      const vp = page.getViewport({scale: 1});
+      const content = await page.getTextContent();
+      for (const it of content.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const [, , , , x, y] = it.transform;
+        allItems.push({
+          page: pn,
+          x: x,
+          y: vp.height - y,    // flip to top-down
+          w: it.width || 0,
+          text: it.str,
+        });
+      }
+    }
+
+    const diagnostic = {
+      numPages,
+      rawItemCount: allItems.length,
+      rowCount: 0,
+      segmentCount: 0,
+      colBoundaries: null,
+      sampleRows: [],
+      sampleItems: [],
+      error: null,
+    };
+
+    if (allItems.length === 0) {
+      diagnostic.error = 'PDF 沒有可抽取的文字項目(可能是純影像掃描,需先 OCR)';
+      return { segments: [], diagnostic };
+    }
+
+    // 保存前 20 個 items 供 debug
+    diagnostic.sampleItems = allItems.slice(0, 20).map(it => ({
+      page: it.page, x: Math.round(it.x), y: Math.round(it.y), text: it.text.substring(0, 60),
+    }));
+
+    // Group into visual rows
+    allItems.sort((a, b) => (a.page - b.page) || (a.y - b.y) || (a.x - b.x));
+    const rows = [];
+    const Y_TOL = 5;
+    for (const it of allItems) {
+      const last = rows[rows.length - 1];
+      if (last && last[0].page === it.page && Math.abs(last[0].y - it.y) < Y_TOL) {
+        last.push(it);
+      } else {
+        rows.push([it]);
+      }
+    }
+    rows.forEach(r => r.sort((a, b) => a.x - b.x));
+    diagnostic.rowCount = rows.length;
+
+    const colInfo = detectColumnBoundaries(allItems);
+    const col1End = colInfo.col1End;
+    const col2End = colInfo.col2End;
+    diagnostic.colBoundaries = [Math.round(col1End), Math.round(col2End)];
+    diagnostic.colDetectionSource = colInfo.source;
+    diagnostic.colHeaderX = colInfo.headerX || null;
+
+    // Bucket each row's items into 3 columns
+    const tableRows = rows.map(row => {
+      const cells = ['', '', ''];
+      for (const it of row) {
+        let idx = 0;
+        if (it.x >= col2End) idx = 2;
+        else if (it.x >= col1End) idx = 1;
+        const sep = cells[idx] && !cells[idx].endsWith(' ') ? ' ' : '';
+        cells[idx] += sep + it.text;
+      }
+      return cells.map(c => c.trim());
+    });
+
+    diagnostic.sampleRows = tableRows.slice(0, 15);
+
+    // Segment by patient header — try col1, then col2, col3, full-row join (fallback)
+    const segments = [];
+    let cur = null;
+    for (const [c1, c2, c3] of tableRows) {
+      const fullRow = [c1, c2, c3].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+      // Only skip when any cell IS exactly a column header (not merely contains the word).
+      const isColHeader = COL_HEADER_CELL_RE.col1.test(c1) ||
+                          COL_HEADER_CELL_RE.col2.test(c2) ||
+                          COL_HEADER_CELL_RE.col3.test(c3);
+      if (isColHeader) continue;
+      // Skip page title banner ("馬偕醫院急診病患交班表") — may appear at top of every page
+      if (PAGE_BANNER_RE.test(fullRow)) continue;
+
+      let hitFrom = null;
+      if (HEADER_RE.test(c1)) hitFrom = 'c1';
+      else if (HEADER_RE.test(c2)) hitFrom = 'c2';
+      else if (HEADER_RE.test(c3)) hitFrom = 'c3';
+      else if (HEADER_RE.test(fullRow)) hitFrom = 'full';
+
+      if (hitFrom) {
+        if (cur) segments.push(cur);
+        // Use text-where-found as col1 so parseCol1 works. Other cols left as-is.
+        const useC1 = hitFrom === 'c1' ? c1
+                    : hitFrom === 'c2' ? c2
+                    : hitFrom === 'c3' ? c3
+                    : fullRow;
+        cur = {
+          col1: useC1,
+          col2: hitFrom === 'c1' ? c2 : '',
+          col3: hitFrom === 'c1' ? c3 : '',
+        };
+      } else if (cur) {
+        if (c1) cur.col1 = (cur.col1 + '\n' + c1).trim();
+        if (c2) cur.col2 = (cur.col2 + '\n' + c2).trim();
+        if (c3) cur.col3 = (cur.col3 + '\n' + c3).trim();
+      }
+    }
+    if (cur) segments.push(cur);
+    diagnostic.segmentCount = segments.length;
+
+    return { segments, diagnostic };
+  }
+
+  async function parseFile(file) {
+    const buf = await file.arrayBuffer();
+    const { segments, diagnostic } = await extractRawRows(buf);
+    const patients = [];
+    let skipped = 0;
+    for (const r of segments) {
+      const c1 = parseCol1(r.col1);
+      if (!c1.bed) { skipped++; continue; }
+      const c2 = parseCol2(r.col2);
+      const c3 = parseCol3(r.col3);
+      patients.push(Repo.newPatient({
+        bed: c1.bed,
+        chart_no: c1.chart_no || '',
+        name: c1.name || '',
+        age: c1.age,
+        gender: c1.gender,
+        triage_level: c1.triage_level,
+        arrival_time: c1.arrival_time,
+        attending_doctor: c1.attending_doctor,
+        vital_signs: c1.vital_signs,
+        diagnosis: c1.diagnosis,
+        chief_complaint: c2.chief_complaint,
+        abnormal_report: c2.abnormal_report,
+        his_status: c3.his_status,
+        his_plan: c3.his_plan,
+      }));
+    }
+    return { patients, skipped, rawCount: segments.length, diagnostic };
+  }
+
+  return { parseFile, parseCol1, parseCol2, parseCol3, splitBlocks, HEADER_RE };
+})();
+
+/* ================================================================
+   Module: APP STATE + ROUTER
+   ================================================================ */
+const App = (() => {
+  let _key = null;
+  let _idleTimer = null;
+  let _pendingImport = null;
+  const IDLE_MS = 5 * 60 * 1000;
+
+  const state = {
+    page: 'login',
+    patientId: null,
+    loggedIn: false,
+    view: 'kanban',  // for my_list future use
+    allSearch: '',
+  };
+
+  function getKey() { return _key; }
+  function setKey(k) { _key = k; }
+  function clearKey() { _key = null; }
+
+  function goto(page, params) {
+    state.page = page;
+    if (params) Object.assign(state, params);
+    render();
+  }
+
+  function resetIdle() {
+    if (_idleTimer) clearTimeout(_idleTimer);
+    _idleTimer = setTimeout(() => {
+      clearKey();
+      state.loggedIn = false;
+      state.page = 'login';
+      U.toast(`閒置超過 ${IDLE_MS/60000} 分鐘,已自動鎖定`);
+      render();
+    }, IDLE_MS);
+  }
+
+  function installIdleListeners() {
+    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(ev => {
+      document.addEventListener(ev, resetIdle, {passive: true});
+    });
+  }
+
+  function setPendingImport(data) { _pendingImport = data; }
+  function getPendingImport() { return _pendingImport; }
+  function clearPendingImport() { _pendingImport = null; }
+
+  async function logout() {
+    clearKey();
+    state.loggedIn = false;
+    state.page = 'login';
+    render();
+  }
+
+  return {
+    state, goto, getKey, setKey, clearKey,
+    resetIdle, installIdleListeners,
+    setPendingImport, getPendingImport, clearPendingImport,
+    logout,
+  };
+})();
+
+/* ================================================================
+   Module: VIEWS
+   Each view renders into #app.
+   ================================================================ */
+const V = {};
+
+// ---------- LOGIN ----------
+V.login = async function (app) {
+  const hasPw = await DB.hasMasterPassword();
+  const html = `
+    <div class="max-w-md mx-auto mt-24 p-6">
+      <h1 class="text-2xl font-bold mb-2">🏥 ED Handover</h1>
+      <p class="muted text-sm mb-6">本機單機 · 完全離線 · 資料加密儲存</p>
+      <div class="card">
+        ${hasPw ? `
+          <h2 class="text-lg font-semibold mb-3">🔐 登入</h2>
+          <label>master password</label>
+          <input type="password" id="pw" autofocus>
+          <button class="btn btn-primary w-full mt-4" id="loginBtn">登入</button>
+          <p id="msg" class="mt-3 text-sm" style="color:var(--critical);"></p>
+        ` : `
+          <h2 class="text-lg font-semibold mb-2">🔐 首次啟動 — 建立 master password</h2>
+          <p class="muted text-sm mb-3">用來加密姓名與病歷號。忘記密碼 = 無法讀取既有資料,務必記牢。</p>
+          <label>設定密碼</label>
+          <input type="password" id="pw1" autofocus>
+          <label class="mt-3">再輸入一次</label>
+          <input type="password" id="pw2">
+          <button class="btn btn-primary w-full mt-4" id="createBtn">建立</button>
+          <p id="msg" class="mt-3 text-sm" style="color:var(--critical);"></p>
+        `}
+      </div>
+    </div>
+  `;
+  app.innerHTML = html;
+  const msg = (s) => { const el = document.getElementById('msg'); el.textContent = s; };
+
+  if (hasPw) {
+    const doLogin = async () => {
+      const pw = document.getElementById('pw').value;
+      if (!pw) return msg('請輸入密碼');
+      const lockedUntil = await DB.metaGet('locked_until');
+      if (lockedUntil && new Date(lockedUntil) > new Date()) {
+        const remain = Math.ceil((new Date(lockedUntil) - Date.now())/1000);
+        return msg(`已鎖定,剩 ${Math.floor(remain/60)} 分 ${remain%60} 秒`);
+      }
+      const salt = await DB.metaGet('salt');
+      const token = await DB.metaGet('verify_token');
+      const key = await C.deriveKey(pw, salt);
+      const ok = await C.checkVerify(key, token);
+      if (ok) {
+        App.setKey(key);
+        App.state.loggedIn = true;
+        await DB.metaSet('failed_attempts', 0);
+        await DB.metaSet('locked_until', null);
+        await DB.touchActivity();
+        App.resetIdle();
+        App.goto('my_list');
+      } else {
+        const cur = (await DB.metaGet('failed_attempts')) || 0;
+        const next = cur + 1;
+        if (next >= 3) {
+          const until = new Date(Date.now() + 5*60*1000).toISOString();
+          await DB.metaSet('failed_attempts', 0);
+          await DB.metaSet('locked_until', until);
+          msg(`密碼錯誤 3 次,已鎖 5 分鐘`);
+        } else {
+          await DB.metaSet('failed_attempts', next);
+          msg(`密碼錯誤(剩 ${3-next} 次機會)`);
+        }
+      }
+    };
+    document.getElementById('loginBtn').onclick = doLogin;
+    document.getElementById('pw').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  } else {
+    document.getElementById('createBtn').onclick = async () => {
+      const p1 = document.getElementById('pw1').value;
+      const p2 = document.getElementById('pw2').value;
+      if (p1.length < 6) return msg('密碼至少 6 字元');
+      if (p1 !== p2) return msg('兩次輸入不一致');
+      const salt = C.genSalt();
+      const key = await C.deriveKey(p1, salt);
+      const token = await C.makeVerifyToken(key);
+      await DB.metaSet('salt', salt);
+      await DB.metaSet('verify_token', token);
+      await DB.metaSet('failed_attempts', 0);
+      await DB.touchActivity();
+      App.setKey(key);
+      App.state.loggedIn = true;
+      App.resetIdle();
+      U.toast('已建立 master password');
+      App.goto('my_list');
+    };
+  }
+};
+
+// ---------- IMPORT ----------
+V.import = async function (app) {
+  const pending = App.getPendingImport();
+  const html = `
+    ${renderNavbar('import')}
+    <div class="max-w-4xl mx-auto p-6">
+      <h1 class="text-2xl font-bold mb-2">📥 匯入交班單 PDF</h1>
+      <p class="muted text-sm mb-6">PDF 原檔解析完不保留 — 只把解析後的資料加密寫入瀏覽器本機 IndexedDB。</p>
+
+      ${pending ? '' : `
+        <div class="card mb-4" id="dropzone" style="border:2px dashed var(--border); text-align:center; padding:40px;">
+          <p class="text-lg mb-2">拖曳 PDF 到這裡,或</p>
+          <input type="file" id="fileInput" accept="application/pdf" style="display:none">
+          <button class="btn btn-primary" id="pickBtn">選取檔案</button>
+        </div>
+        <div id="status"></div>
+      `}
+
+      ${pending ? renderImportPreview(pending) : ''}
+    </div>
+  `;
+  app.innerHTML = html;
+
+  if (pending) {
+    bindImportPreview(pending);
+    return;
+  }
+
+  const status = document.getElementById('status');
+  const showStatus = (msg, type='info') => {
+    const cls = type === 'err' ? 'style="color:var(--critical)"' :
+                type === 'warn' ? 'style="color:var(--urgent)"' : '';
+    status.innerHTML = `<p ${cls} class="mt-4">${U.escapeHtml(msg)}</p>`;
+  };
+
+  async function handleFile(file) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      return showStatus('只接受 .pdf 檔', 'err');
+    }
+    showStatus('解析中…');
+    try {
+      const result = await Parser.parseFile(file);
+      App.setPendingImport(result);
+      App.goto('import');
+    } catch (e) {
+      showStatus('解析失敗:' + e.message, 'err');
+    }
+  }
+
+  document.getElementById('pickBtn').onclick = () =>
+    document.getElementById('fileInput').click();
+  document.getElementById('fileInput').onchange = (e) => handleFile(e.target.files[0]);
+  const dz = document.getElementById('dropzone');
+  dz.ondragover = (e) => { e.preventDefault(); dz.style.background = '#27272A'; };
+  dz.ondragleave = () => { dz.style.background = ''; };
+  dz.ondrop = (e) => { e.preventDefault(); dz.style.background = ''; handleFile(e.dataTransfer.files[0]); };
+};
+
+function renderImportPreview(result) {
+  const { patients, skipped, rawCount, diagnostic } = result;
+  const skipRate = (skipped) / Math.max(1, skipped + patients.length);
+  const warn = skipRate > 0.1;
+
+  // 0 patients → show diagnostic panel instead of confirm UI
+  if (patients.length === 0) {
+    const d = diagnostic || {};
+    const sampleItemsHtml = (d.sampleItems || []).map(it =>
+      `<div>p${it.page} x=${it.x} y=${it.y} : ${U.escapeHtml(it.text)}</div>`
+    ).join('') || '<div class="muted">無</div>';
+    const sampleRowsHtml = (d.sampleRows || []).map((r, i) =>
+      `<div class="mb-1">
+        <span class="muted2">#${i+1}</span>
+        <span class="tag">c1</span> ${U.escapeHtml(r[0] || '—')}
+        <span class="tag">c2</span> ${U.escapeHtml(r[1] || '—')}
+        <span class="tag">c3</span> ${U.escapeHtml(r[2] || '—')}
+      </div>`
+    ).join('') || '<div class="muted">無</div>';
+    const errMsg = d.error ? `<p style="color:var(--critical)">${U.escapeHtml(d.error)}</p>` : '';
+
+    return `
+      <div class="card mb-4" style="border-color: var(--critical);">
+        <p class="font-semibold" style="color:var(--critical)">❌ 沒有解析到任何病人</p>
+        ${errMsg}
+        <p class="muted2 text-sm mt-2">PDF 格式可能與預期不同。以下是診斷資訊供除錯參考。</p>
+      </div>
+
+      <div class="card mb-3">
+        <p class="section-title mt-0">📊 診斷資訊</p>
+        <div class="text-sm">
+          <div>頁數:${d.numPages ?? '—'}</div>
+          <div>原始文字項目:${d.rawItemCount ?? 0} 個</div>
+          <div>分列後:${d.rowCount ?? 0} 列</div>
+          <div>找到病人段:${d.segmentCount ?? 0} 位</div>
+          <div>偵測到的欄位 X 邊界:${d.colBoundaries ? 'col1End=' + d.colBoundaries[0] + ', col2End=' + d.colBoundaries[1] : '—'}</div>
+          <div>偵測方法:${d.colDetectionSource || '—'}${d.colHeaderX ? ' (header X: ' + d.colHeaderX.join(', ') + ')' : ''}</div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <p class="section-title mt-0">🔤 前 20 個原始文字項目</p>
+        <pre class="his-block" style="max-height: 260px;">${sampleItemsHtml}</pre>
+      </div>
+
+      <div class="card mb-3">
+        <p class="section-title mt-0">📋 分欄後前 15 列(c1 / c2 / c3)</p>
+        <pre class="his-block" style="max-height: 360px;">${sampleRowsHtml}</pre>
+        <p class="muted2 text-xs mt-2">
+          檢查:是否第一欄 (c1) 裡有類似 "402 2164017 周ｘ 男 60, 2 級" 的字串?
+          若有但沒被抓到 → 告知 Claude,我調整正則;若整欄是空的 → 可能欄位 X 邊界切錯,請把這些資訊丟給 Claude。
+        </p>
+      </div>
+
+      <div class="flex gap-2 mt-4">
+        <button class="btn" id="cancelImport">← 回上一步</button>
+      </div>
+    `;
+  }
+
+  const preview = patients.slice(0, 3).map(p => `
+    <div class="card mb-2">
+      <div class="font-semibold">床 ${U.escapeHtml(p.bed)}　${U.escapeHtml(p.name)}　<span class="muted2">${p.age||''}${p.gender||''} ${p.triage_level?'L'+p.triage_level:''}</span></div>
+      <div class="muted2 text-sm mt-1">主訴:${U.escapeHtml((p.chief_complaint || '—').substring(0, 80))}</div>
+    </div>
+  `).join('');
+
+  return `
+    <div class="card mb-4">
+      <p class="font-semibold">解析結果</p>
+      <p>成功 <span style="color:var(--routine)">${patients.length}</span> 位,跳過 ${skipped} 列(原始 ${rawCount} 列)</p>
+      ${warn ? `<p class="mt-2" style="color:var(--urgent)">⚠️ 跳過率 ${(skipRate*100).toFixed(0)}% > 10%,解析可能不完整,建議檢查 PDF 格式是否變動。</p>` : ''}
+    </div>
+    <h3 class="section-title">預覽前 3 位</h3>
+    ${preview || '<p class="muted">無資料</p>'}
+    <div class="card mt-4">
+      <p class="section-title mt-0">匯入模式</p>
+      <label class="flex items-start gap-2 mb-2 cursor-pointer">
+        <input type="radio" name="mode" value="merge" checked style="width:auto; margin-top:4px;">
+        <div>
+          <div>合併</div>
+          <div class="muted2 text-sm">以 床+病歷號 比對:新增未出現的,HIS 欄位更新,我的備註與任務完全保留</div>
+        </div>
+      </label>
+      <label class="flex items-start gap-2 cursor-pointer">
+        <input type="radio" name="mode" value="replace" style="width:auto; margin-top:4px;">
+        <div>
+          <div>完全取代</div>
+          <div class="muted2 text-sm">清空目前所有病人(含我的備註/任務)再匯入</div>
+        </div>
+      </label>
+    </div>
+    <div class="flex gap-2 mt-4">
+      <button class="btn" id="cancelImport">取消</button>
+      <button class="btn btn-primary flex-1" id="confirmImport">✅ 確認匯入 ${patients.length} 位</button>
+    </div>
+  `;
+}
+
+function bindImportPreview(pending) {
+  document.getElementById('cancelImport').onclick = () => {
+    App.clearPendingImport();
+    App.goto('import');
+  };
+  const confirmBtn = document.getElementById('confirmImport');
+  if (!confirmBtn) return;  // 0-patient diagnostic view has no confirm button
+  confirmBtn.onclick = async () => {
+    const mode = document.querySelector('input[name="mode"]:checked').value;
+    const btn = document.getElementById('confirmImport');
+    btn.disabled = true; btn.textContent = '處理中…';
+
+    let newCount = 0, updatedCount = 0;
+    if (mode === 'replace') {
+      const all = await Repo.all();
+      for (const p of all) await Repo.deletePatient(p.id);
+      for (const p of pending.patients) {
+        await Repo.save(p);
+        newCount++;
+      }
+    } else {
+      for (const p of pending.patients) {
+        const existing = await Repo.findByBedAndChart(p.bed, p.chart_no);
+        if (!existing) {
+          await Repo.save(p);
+          newCount++;
+        } else {
+          const patch = {
+            bed: p.bed, chart_no: p.chart_no, name: p.name,
+            age: p.age, gender: p.gender, triage_level: p.triage_level,
+            arrival_time: p.arrival_time, attending_doctor: p.attending_doctor,
+            vital_signs: p.vital_signs,
+            abnormal_report: p.abnormal_report, diagnosis: p.diagnosis,
+            his_status: p.his_status, his_plan: p.his_plan,
+          };
+          // 使用者編輯過 chief_complaint → 不覆蓋;未編輯 → 跟著 PDF 更新
+          if (!existing.chief_complaint_edited) {
+            patch.chief_complaint = p.chief_complaint;
+          }
+          await Repo.update(existing.id, patch);
+          updatedCount++;
+        }
+      }
+    }
+    await DB.touchActivity();
+    App.clearPendingImport();
+    U.toast(`完成 — 新增 ${newCount} / 更新 ${updatedCount}`);
+    App.goto('all_patients');
+  };
+}
+
+// ---------- NAVBAR ----------
+function renderNavbar(current) {
+  const btn = (id, label) => `<button class="nav-btn ${current===id?'active':''}" data-nav="${id}">${label}</button>`;
+  return `
+    <nav class="flex items-center gap-1 p-3 border-b" style="border-color: var(--border); background: #0A0A0B;">
+      <span class="font-bold mr-4">🏥 ED Handover</span>
+      ${btn('my_list', '✅ 我的清單')}
+      ${btn('all_patients', '👥 全病人池')}
+      ${btn('import', '📥 匯入 PDF')}
+      ${btn('add_patient', '✚ 新增病人')}
+      ${btn('export', '⬇️ 匯出')}
+      <div class="flex-1"></div>
+      <button class="nav-btn" id="navLogout" title="登出(不清除資料)">🔒 登出</button>
+      <button class="nav-btn" id="navEndShift" title="清空全部資料" style="color: var(--critical)">🔚 結束交班</button>
+    </nav>
+  `;
+}
+
+function bindNavbar() {
+  document.querySelectorAll('[data-nav]').forEach(el => {
+    el.onclick = () => App.goto(el.dataset.nav);
+  });
+  const logoutBtn = document.getElementById('navLogout');
+  if (logoutBtn) logoutBtn.onclick = () => App.logout();
+  const endBtn = document.getElementById('navEndShift');
+  if (endBtn) endBtn.onclick = showEndShiftModal;
+}
+
+// ---------- END SHIFT MODAL ----------
+function showEndShiftModal() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="modal-backdrop" id="eb">
+      <div class="modal" onclick="event.stopPropagation()">
+        <h3 class="text-lg font-semibold mb-2" style="color:var(--critical)">⚠️ 確認結束交班?</h3>
+        <p class="mb-4">這個動作會<b>永久清除</b>所有病人資料和任務,無法還原。</p>
+        <div class="flex gap-2 justify-end">
+          <button class="btn" id="eb-cancel">取消</button>
+          <button class="btn btn-danger" id="eb-ok" autofocus>確認清除</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const ok = document.getElementById('eb-ok');
+  document.getElementById('eb-cancel').onclick = () => { root.innerHTML = ''; };
+  document.getElementById('eb').onclick = () => { root.innerHTML = ''; };
+  ok.onclick = async () => {
+    await DB.purgeAllData();
+    App.clearKey();
+    App.state.loggedIn = false;
+    root.innerHTML = '';
+    U.toast('已清除全部交班資料');
+    App.goto('login');
+  };
+}
+
+// ---------- ALL PATIENTS ----------
+V.all_patients = async function (app) {
+  const patients = await Repo.listPool();
+  const q = (App.state.allSearch || '').toLowerCase();
+  const filtered = q ? patients.filter(p =>
+    (p.bed||'').toLowerCase().includes(q) ||
+    (p.name||'').toLowerCase().includes(q) ||
+    (p.chief_complaint||'').toLowerCase().includes(q)
+  ) : patients;
+
+  // 依床號排序 (數字優先,字母後面)
+  const bedKey = (bed) => {
+    const n = parseInt(bed, 10);
+    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+  };
+  filtered.sort((a, b) => {
+    const na = bedKey(a.bed), nb = bedKey(b.bed);
+    return na !== nb ? na - nb : (a.bed || '').localeCompare(b.bed || '');
+  });
+
+  const demoCell = (p) => {
+    const parts = [];
+    if (p.age != null) parts.push(`${p.age}${p.gender || ''}`);
+    else if (p.gender) parts.push(p.gender);
+    if (p.triage_level) parts.push(`L${p.triage_level}`);
+    return parts.join(' ') || '—';
+  };
+
+  const statusCell = (p) => {
+    const s = (p.his_status || '').split('\n')[0].trim();
+    return s || '—';
+  };
+
+  const rowHtml = (p) => {
+    const cc = (p.chief_complaint || '').split('\n')[0].trim() || '—';
+    const action = p.in_my_list
+      ? '<span class="chip chip-routine">✓</span>'
+      : `<button class="btn btn-sm" data-add="${p.id}">+ 加入</button>`;
+    const checkbox = p.in_my_list
+      ? ''
+      : `<input type="checkbox" data-toggle="${p.id}">`;
+    const visitIcon = p.visited ? '✅' : '🔵';
+    const visitTitle = p.visited ? '已查房(點擊取消)' : '未查房(點擊標記已查房)';
+    return `
+      <tr class="${p.in_my_list ? 'in-list' : ''}">
+        <td style="width:40px;">${checkbox}</td>
+        <td style="width:40px;"><span class="visit-icon" data-visit="${p.id}" title="${visitTitle}">${visitIcon}</span></td>
+        <td style="width:70px;" class="font-semibold">${U.escapeHtml(p.bed)}</td>
+        <td style="width:110px;">${U.escapeHtml(maskName(p.name))}</td>
+        <td style="width:90px;" class="muted2">${U.escapeHtml(demoCell(p))}</td>
+        <td><div class="truncate-1" title="${U.escapeHtml(p.chief_complaint || '')}">${U.escapeHtml(cc)}</div></td>
+        <td style="width:110px;" class="muted2">${U.escapeHtml(statusCell(p))}</td>
+        <td style="width:100px;" class="text-right">${action}</td>
+      </tr>
+    `;
+  };
+
+  const tableBody = filtered.length === 0
+    ? `<tr><td colspan="8" class="muted text-center" style="padding:30px;">${patients.length === 0 ? '尚無病人。先去「匯入 PDF」。' : '沒有符合條件的結果'}</td></tr>`
+    : filtered.map(rowHtml).join('');
+
+  app.innerHTML = `
+    ${renderNavbar('all_patients')}
+    <div class="max-w-6xl mx-auto p-6">
+      <div class="flex justify-between items-center mb-4">
+        <h1 class="text-2xl font-bold">👥 全病人池 <span class="muted2 text-sm">(${patients.length})</span></h1>
+        <div class="muted2 text-xs">在我清單 = 綠色邊框</div>
+      </div>
+      <input type="text" id="search" placeholder="🔍 搜尋床位 / 姓名 / 主訴" value="${U.escapeHtml(q)}" class="mb-4">
+      <div class="card p-0" style="padding:0; overflow:auto;">
+        <table class="pt">
+          <thead>
+            <tr>
+              <th></th>
+              <th>查房</th>
+              <th>床</th>
+              <th>姓名</th>
+              <th>年/性/級</th>
+              <th>主訴</th>
+              <th>狀態</th>
+              <th style="text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody>${tableBody}</tbody>
+        </table>
+      </div>
+      <div id="bulkBar" class="mt-4" style="display:none;">
+        <button class="btn btn-primary w-full" id="bulkAdd"></button>
+      </div>
+    </div>
+  `;
+
+  const search = document.getElementById('search');
+  search.addEventListener('input', U.debounce((e) => {
+    App.state.allSearch = e.target.value;
+    render();
+  }, 200));
+
+  app.querySelectorAll('[data-add]').forEach(el => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      await Repo.update(el.dataset.add, {in_my_list: true});
+      render();
+    };
+  });
+
+  // Visit toggle
+  app.querySelectorAll('[data-visit]').forEach(el => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      const pid = el.dataset.visit;
+      const cur = patients.find(p => p.id === pid);
+      if (!cur) return;
+      const newVal = !cur.visited;
+      await Repo.updateFieldsRaw(pid, {
+        visited: newVal,
+        visited_at: newVal ? U.nowIso() : null,
+      });
+      render();
+    };
+  });
+
+  const toggles = app.querySelectorAll('[data-toggle]');
+  const updateBulk = () => {
+    const sel = [...toggles].filter(t => t.checked).map(t => t.dataset.toggle);
+    const bar = document.getElementById('bulkBar');
+    const btn = document.getElementById('bulkAdd');
+    if (sel.length > 0) {
+      bar.style.display = '';
+      btn.textContent = `✅ 批次加入選取的 ${sel.length} 位`;
+      btn.onclick = async () => {
+        for (const id of sel) await Repo.update(id, {in_my_list: true});
+        render();
+      };
+    } else {
+      bar.style.display = 'none';
+    }
+  };
+  toggles.forEach(t => t.addEventListener('change', updateBulk));
+
+  // 讓 table row 也可點擊進詳情(除了 checkbox/button 本身)
+  app.querySelectorAll('table.pt tbody tr').forEach((tr, i) => {
+    tr.style.cursor = 'pointer';
+    tr.addEventListener('click', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+      const p = filtered[i];
+      if (!p) return;
+      App.goto('patient_detail', {patientId: p.id});
+    });
+  });
+};
+
+// ---------- PATIENT CARD — module-level render/handlers (可被 refreshPatientCard 重複使用)
+const QUICK_TASK_TYPES = ['Lab', 'Image', 'Report', 'Complaint', 'Consultation', 'MBD'];
+const MAX_CARD_TASKS = 5;
+
+function renderPatientCardHtml(p, tasks, effPr) {
+  const visitClass = p.visited ? 'visited' : 'unvisited';
+  const visitIcon = p.visited ? '✅' : '🔵';
+  const visitTitle = p.visited ? '已查房(點擊取消)' : '未查房(點擊標記已查房)';
+  const pending = (tasks || []).filter(t => !t.completed);
+  const displayTasks = pending.slice(0, MAX_CARD_TASKS);
+  const remaining = pending.length - displayTasks.length;
+  const trunc = (s, n) => {
+    const a = [...(s || '')];
+    return a.length > n ? a.slice(0, n).join('') + '…' : a.join('');
+  };
+  const tasksHtml = pending.length === 0
+    ? '<div class="no-tasks">✓ 無待辦</div>'
+    : displayTasks.map(t => `
+        <div class="card-task" data-task-id="${t.id}">
+          <input type="checkbox" class="task-check" data-card-check="${t.id}">
+          <span class="task-text" data-task-edit-text="${t.id}" title="${U.escapeHtml(t.description)}">${U.escapeHtml(trunc(t.description, 20))}</span>
+        </div>
+      `).join('')
+      + (remaining > 0 ? `<div class="card-task-more" data-goto="${p.id}">…還有 ${remaining} 個</div>` : '');
+
+  const quickAdd = `
+    <div class="quick-add-task">
+      <select class="task-type-select" data-qa-select="${p.id}">
+        <option value="">類型…</option>
+        ${QUICK_TASK_TYPES.map(t => `<option value="${t}">${t}</option>`).join('')}
+        <option value="__custom__">自訂…</option>
+      </select>
+      <input type="text" class="task-custom-input" data-qa-custom="${p.id}" placeholder="描述…" style="display:none;">
+      <button class="task-add-btn" data-qa-add="${p.id}" title="新增任務(預設:次要)">+ 新增</button>
+    </div>
+  `;
+
+  return `
+    <div class="patient-card ${visitClass}" data-patient-id="${p.id}" data-priority="${effPr}">
+      <div class="flex justify-between items-start gap-2">
+        <div class="font-semibold flex items-center gap-1" style="min-width:0;">
+          <span class="visit-icon" data-visit="${p.id}" title="${visitTitle}">${visitIcon}</span>
+          <span>床 ${U.escapeHtml(p.bed)}</span>
+          <span class="muted2">${U.escapeHtml(maskName(p.name))}</span>
+        </div>
+        <span class="muted2 text-xs">${p.age||''}${p.gender||''} ${p.triage_level?'L'+p.triage_level:''}</span>
+      </div>
+      <div class="muted2 text-sm mt-1 truncate-2" data-goto="${p.id}" style="cursor:pointer;">${U.escapeHtml(p.chief_complaint || '—')}</div>
+      <div class="mt-2" style="border-top:1px solid var(--border); padding-top:6px;">
+        ${tasksHtml}
+      </div>
+      ${quickAdd}
+    </div>
+  `;
+}
+
+function attachPatientCardHandlers(cardEl, patient, tasks) {
+  const pid = patient.id;
+
+  // Visit toggle
+  cardEl.querySelectorAll('[data-visit]').forEach(el => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      const newVal = !patient.visited;
+      await Repo.updateFieldsRaw(pid, {
+        visited: newVal,
+        visited_at: newVal ? U.nowIso() : null,
+      });
+      await refreshPatientCard(pid);
+    };
+  });
+
+  // Goto detail (complaint text, "還有 N 個")
+  cardEl.querySelectorAll('[data-goto]').forEach(el => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      App.goto('patient_detail', {patientId: el.dataset.goto});
+    };
+  });
+
+  // Task checkbox toggle
+  cardEl.querySelectorAll('[data-card-check]').forEach(el => {
+    el.onclick = (e) => e.stopPropagation();
+    el.onchange = async (e) => {
+      e.stopPropagation();
+      const tid = el.dataset.cardCheck;
+      const t = tasks.find(x => x.id === tid);
+      if (!t) return;
+      t.completed = el.checked;
+      t.completed_at = el.checked ? U.nowIso() : null;
+      t.updated_at = U.nowIso();
+      console.log('[UI] task toggle (card)', tid, '→', el.checked);
+      await Repo.saveTask(t);
+      await refreshPatientCard(pid);
+    };
+  });
+
+  // Inline edit task text
+  cardEl.querySelectorAll('[data-task-edit-text]').forEach(el => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      const tid = el.dataset.taskEditText;
+      const t = tasks.find(x => x.id === tid);
+      if (!t) return;
+      const current = t.description;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = current;
+      input.className = 'task-text-edit';
+      el.replaceWith(input);
+      input.focus();
+      input.select();
+      let finished = false;
+      const finish = async (save) => {
+        if (finished) return;
+        finished = true;
+        const newText = input.value.trim();
+        if (save && newText && newText !== current) {
+          t.description = newText;
+          t.updated_at = U.nowIso();
+          console.log('[UI] task edit', tid, 'new len=', newText.length);
+          await Repo.saveTask(t);
+        }
+        await refreshPatientCard(pid);
+      };
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      });
+      input.addEventListener('blur', () => finish(true));
+    };
+  });
+
+  // Quick-add task
+  const qaSelect = cardEl.querySelector(`[data-qa-select="${pid}"]`);
+  const qaCustom = cardEl.querySelector(`[data-qa-custom="${pid}"]`);
+  const qaAdd = cardEl.querySelector(`[data-qa-add="${pid}"]`);
+  if (qaSelect) {
+    qaSelect.onchange = () => {
+      if (qaSelect.value === '__custom__') {
+        qaSelect.style.display = 'none';
+        qaCustom.style.display = '';
+        qaCustom.focus();
+      }
+    };
+  }
+  if (qaAdd) {
+    qaAdd.onclick = async (e) => {
+      e.stopPropagation();
+      let desc = '';
+      if (qaCustom.style.display !== 'none') {
+        desc = (qaCustom.value || '').trim();
+      } else if (qaSelect.value && qaSelect.value !== '__custom__') {
+        desc = qaSelect.value;
+      }
+      if (!desc) { U.toast('請選類型或輸入描述'); return; }
+      const t = Repo.newTask({
+        patient_id: pid,
+        description: desc,
+        priority: 'routine',
+      });
+      console.log('[UI] quick-add task', t.id, 'patient=', pid, 'desc=', desc);
+      await Repo.saveTask(t);
+      await refreshPatientCard(pid);
+    };
+  }
+  if (qaCustom) {
+    qaCustom.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); qaAdd.click(); }
+      else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        qaCustom.value = '';
+        qaCustom.style.display = 'none';
+        qaSelect.value = '';
+        qaSelect.style.display = '';
+      }
+    });
+  }
+}
+
+// ---------- GLOBAL TASK LIST — render/handlers (模組層級)
+function renderGtRowHtml({t, p}) {
+  const pr = PR.normalize(t.priority);
+  return `
+    <div class="gtask-row ${t.completed ? 'completed' : ''}" data-task-id="${t.id}" data-drag-id="${t.id}" draggable="true">
+      <input type="checkbox" class="task-check" data-gt-check="${t.id}" ${t.completed ? 'checked' : ''}>
+      <span class="chip ${PR.CHIP[pr]}">${PR.SHORT[pr]}</span>
+      <span class="muted2">床 ${U.escapeHtml(p.bed)} ${U.escapeHtml(maskName(p.name))}</span>
+      <span class="gtask-desc task-text ${t.completed?'done':''} truncate-1" data-gt-goto="${p.id}">${U.escapeHtml(t.description)}</span>
+    </div>
+  `;
+}
+
+async function computeGlobalTaskItems() {
+  const patients = await Repo.listInMyList();
+  const allTasks = [];
+  for (const p of patients) {
+    const ts = await Repo.tasks(p.id);
+    for (const t of ts) allTasks.push({t, p});
+  }
+  const showDone = App.state.showCompletedTasks;
+  const items = allTasks.filter(({t}) => showDone || !t.completed);
+  const bedN = (b) => { const n = parseInt(b, 10); return Number.isFinite(n) ? n : 999999; };
+  const PR_ORDER = { critical: 0, urgent: 1, routine: 2 };
+  const hasManual = items.some(x => x.t.sort_order != null);
+  if (hasManual) {
+    items.sort((A, B) => {
+      const sa = A.t.sort_order, sb = B.t.sort_order;
+      if (sa == null && sb == null) return 0;
+      if (sa == null) return 1;
+      if (sb == null) return -1;
+      return sa - sb;
+    });
+  } else {
+    items.sort((A, B) => {
+      const pa = PR_ORDER[PR.normalize(A.t.priority)] ?? 9;
+      const pb = PR_ORDER[PR.normalize(B.t.priority)] ?? 9;
+      if (pa !== pb) return pa - pb;
+      return bedN(A.p.bed) - bedN(B.p.bed);
+    });
+  }
+  return { items, hasManual };
+}
+
+function attachGlobalTaskListHandlers(listEl, gtItems) {
+  listEl.querySelectorAll('[data-gt-check]').forEach(el => {
+    el.onclick = (e) => e.stopPropagation();
+    el.onchange = async (e) => {
+      e.stopPropagation();
+      const tid = el.dataset.gtCheck;
+      const item = gtItems.find(x => x.t.id === tid);
+      if (!item) return;
+      item.t.completed = el.checked;
+      item.t.completed_at = el.checked ? U.nowIso() : null;
+      item.t.updated_at = U.nowIso();
+      console.log('[UI] task toggle (global)', tid, '→', el.checked);
+      await Repo.saveTask(item.t);
+      await refreshPatientCard(item.p.id);
+    };
+  });
+  listEl.querySelectorAll('[data-gt-goto]').forEach(el => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      App.goto('patient_detail', {patientId: el.dataset.gtGoto});
+    };
+  });
+  setupTaskListDrag(listEl, gtItems);
+}
+
+async function refreshPatientCard(patientId) {
+  const p = await Repo.get(patientId);
+  if (!p) { render(); return; }
+  const tasks = await Repo.tasks(patientId);
+  const effPr = PR.normalize(p.priority);
+  const oldCard = document.querySelector(`.patient-card[data-patient-id="${patientId}"]`);
+  if (!oldCard) { render(); return; }
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = renderPatientCardHtml(p, tasks, effPr).trim();
+  const newCard = wrapper.firstElementChild;
+  oldCard.replaceWith(newCard);
+  attachPatientCardHandlers(newCard, p, tasks);
+  // 同步重繪全域任務清單(任務異動會影響它)
+  await refreshGlobalTaskList();
+}
+
+async function refreshGlobalTaskList() {
+  const listEl = document.getElementById('globalTaskList');
+  if (!listEl) return;
+  const { items, hasManual } = await computeGlobalTaskItems();
+
+  // 更新 header 區(計數、手動排序提示、重置按鈕)
+  const headerH2 = document.querySelector('[data-gt-header]');
+  if (headerH2) {
+    const open = items.filter(({t}) => !t.completed).length;
+    headerH2.innerHTML = `📋 待處理任務 <span class="muted2 text-sm">(${open})</span>` +
+      (hasManual ? '<span class="muted2 text-xs" style="margin-left:6px;">(手動排序中)</span>' : '');
+  }
+  const resetSlot = document.getElementById('gtResetSlot');
+  if (resetSlot) {
+    resetSlot.innerHTML = hasManual
+      ? '<button class="btn btn-sm" id="gtResetOrder" title="回到自動排序">🔄 重置順序</button>'
+      : '<span class="muted2 text-xs">提示:可拖曳項目自訂順序</span>';
+    const resetBtn = document.getElementById('gtResetOrder');
+    if (resetBtn) bindResetOrderBtn(resetBtn);
+  }
+
+  // 任務 row 渲染
+  listEl.innerHTML = items.length === 0
+    ? '<p class="muted2 text-center text-sm p-3">目前沒有待處理任務</p>'
+    : items.map(renderGtRowHtml).join('');
+  attachGlobalTaskListHandlers(listEl, items);
+}
+
+function bindResetOrderBtn(btn) {
+  btn.onclick = async () => {
+    if (!confirm('重置為預設排序(優先度 → 床號)?')) return;
+    const rawTasks = await DB.allTasksRaw();
+    for (const rt of rawTasks) {
+      if (rt.sort_order != null) {
+        rt.sort_order = null;
+        await DB.putTask(rt);
+      }
+    }
+    U.toast('已重置為自動排序');
+    await refreshGlobalTaskList();
+  };
+}
+
+// ---------- MY LIST (Kanban + global task list) ----------
+V.my_list = async function (app) {
+  const patients = await Repo.listInMyList();
+
+  const withMeta = await Promise.all(patients.map(async (p) => {
+    const tasks = await Repo.tasks(p.id);
+    return { p, tasks, effPr: PR.normalize(p.priority) };
+  }));
+
+  if (patients.length === 0) {
+    app.innerHTML = `
+      ${renderNavbar('my_list')}
+      <div class="max-w-4xl mx-auto p-6">
+        <h1 class="text-2xl font-bold mb-4">✅ 我的清單</h1>
+        <div class="card text-center p-10">
+          <p class="muted text-lg mb-4">我的清單是空的</p>
+          <p class="muted2 mb-4">先匯入 PDF 或從全病人池勾選</p>
+          <div class="flex gap-2 justify-center">
+            <button class="btn btn-primary" onclick="App.goto('import')">📥 匯入 PDF</button>
+            <button class="btn" onclick="App.goto('all_patients')">👥 去全病人池</button>
+          </div>
+        </div>
+      </div>
+    `;
+    bindNavbar();
+    return;
+  }
+
+  const counts = {critical:0, urgent:0, routine:0};
+  for (const m of withMeta) counts[m.effPr] = (counts[m.effPr] || 0) + 1;
+
+  const buckets = {critical:[], urgent:[], routine:[]};
+  for (const m of withMeta) (buckets[m.effPr] || buckets.routine).push(m);
+  const bedN = (bed) => { const n = parseInt(bed, 10); return Number.isFinite(n) ? n : 999999; };
+  for (const pr of PR.ALL) {
+    buckets[pr].sort((a, b) => {
+      const sa = a.p.sort_order ?? bedN(a.p.bed);
+      const sb = b.p.sort_order ?? bedN(b.p.bed);
+      if (sa !== sb) return sa - sb;
+      return bedN(a.p.bed) - bedN(b.p.bed);
+    });
+  }
+
+  if (App.state.showCompletedTasks == null) App.state.showCompletedTasks = false;
+  const { items: gtItems, hasManual: hasManualOrder } = await computeGlobalTaskItems();
+  const showDone = App.state.showCompletedTasks;
+
+  const colHtml = (pr) => `
+    <div class="kanban-col" data-kanban-col="${pr}" data-priority="${pr}">
+      <div class="kanban-header" style="background: ${PR.COLOR[pr]}22; border: 1px solid ${PR.COLOR[pr]}55;">
+        ${PR.LABEL[pr]} (${buckets[pr].length})
+      </div>
+      ${buckets[pr].map(m => renderPatientCardHtml(m.p, m.tasks, m.effPr)).join('') || '<p class="muted2 text-center text-sm p-2">—</p>'}
+    </div>
+  `;
+
+  app.innerHTML = `
+    ${renderNavbar('my_list')}
+    <div class="p-4">
+      <div class="flex justify-between items-center mb-4">
+        <h1 class="text-2xl font-bold">✅ 我的清單 <span class="muted2 text-sm">(${patients.length})</span></h1>
+      </div>
+
+      <div class="grid mb-4" style="grid-template-columns: repeat(3, 1fr); gap: 12px;">
+        <div class="card"><div class="muted2 text-xs">🔴 優先</div><div class="text-2xl font-bold" style="color:${PR.COLOR.critical}">${counts.critical}</div></div>
+        <div class="card"><div class="muted2 text-xs">🟡 一般</div><div class="text-2xl font-bold" style="color:${PR.COLOR.urgent}">${counts.urgent}</div></div>
+        <div class="card"><div class="muted2 text-xs">🟢 次要</div><div class="text-2xl font-bold" style="color:${PR.COLOR.routine}">${counts.routine}</div></div>
+      </div>
+
+      <div class="card mb-4">
+        <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
+          <h2 class="font-semibold" data-gt-header>
+            📋 待處理任務 <span class="muted2 text-sm">(${gtItems.filter(({t}) => !t.completed).length})</span>
+            ${hasManualOrder ? '<span class="muted2 text-xs" style="margin-left:6px;">(手動排序中)</span>' : ''}
+          </h2>
+          <div class="flex gap-2 items-center flex-wrap">
+            <span id="gtResetSlot">
+              ${hasManualOrder ? '<button class="btn btn-sm" id="gtResetOrder" title="回到自動排序">🔄 重置順序</button>' : '<span class="muted2 text-xs">提示:可拖曳項目自訂順序</span>'}
+            </span>
+            <label class="flex items-center gap-1 text-sm muted2" style="cursor:pointer;">
+              <input type="checkbox" id="gtShowCompleted" ${showDone?'checked':''}>
+              顯示已完成
+            </label>
+          </div>
+        </div>
+        <div id="globalTaskList">
+          ${gtItems.length === 0 ? '<p class="muted2 text-center text-sm p-3">目前沒有待處理任務</p>' : gtItems.map(renderGtRowHtml).join('')}
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap: 12px;">
+        ${PR.ALL.map(colHtml).join('')}
+      </div>
+    </div>
+  `;
+
+  // Attach handlers per card
+  app.querySelectorAll('.patient-card').forEach(cardEl => {
+    const pid = cardEl.dataset.patientId;
+    const m = withMeta.find(x => x.p.id === pid);
+    if (m) attachPatientCardHandlers(cardEl, m.p, m.tasks);
+  });
+
+  // Global task list handlers
+  attachGlobalTaskListHandlers(document.getElementById('globalTaskList'), gtItems);
+
+  document.getElementById('gtShowCompleted').onchange = async (e) => {
+    App.state.showCompletedTasks = e.target.checked;
+    await refreshGlobalTaskList();
+  };
+  const resetBtn = document.getElementById('gtResetOrder');
+  if (resetBtn) bindResetOrderBtn(resetBtn);
+
+  // Drag-and-drop between kanban columns (change priority + sort_order) — 仍觸發 full render (因會改多張卡)
+  setupKanbanDrag(app.querySelectorAll('.kanban-col'), patients);
+};
+
+// 待處理任務清單拖曳 — 同一容器內重排,觸發後寫入所有 task.sort_order (0..N)
+function setupTaskListDrag(container, gtItems) {
+  if (!container) return;
+  let dragged = null;
+  function getInsertBefore(clientY) {
+    const rows = [...container.querySelectorAll('.gtask-row:not(.dragging)')];
+    for (const r of rows) {
+      const rect = r.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return r;
+    }
+    return null;
+  }
+  container.addEventListener('dragover', (e) => {
+    if (!dragged) return;
+    e.preventDefault();
+    const insertBefore = getInsertBefore(e.clientY);
+    if (insertBefore == null) container.appendChild(dragged);
+    else container.insertBefore(dragged, insertBefore);
+  });
+  container.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    if (!dragged) return;
+    const order = [...container.querySelectorAll('.gtask-row')].map(r => r.dataset.dragId);
+    console.log('[drag] task list new order:', order);
+    for (let i = 0; i < order.length; i++) {
+      const item = gtItems.find(x => x.t.id === order[i]);
+      if (!item) continue;
+      if (item.t.sort_order !== i * 10) {
+        item.t.sort_order = i * 10;
+        item.t.updated_at = U.nowIso();
+        await Repo.saveTask(item.t);
+      }
+    }
+    await refreshGlobalTaskList();
+  });
+  container.querySelectorAll('.gtask-row').forEach(row => {
+    row.setAttribute('draggable', 'true');
+    row.addEventListener('dragstart', (e) => {
+      dragged = row;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', row.dataset.dragId); } catch (_) {}
+    });
+    row.addEventListener('dragend', () => {
+      if (dragged) dragged.classList.remove('dragging');
+      dragged = null;
+    });
+  });
+}
+
+// HTML5 drag-drop helper for kanban reordering + cross-column priority change
+function setupKanbanDrag(columns, patientsList) {
+  let dragged = null;
+
+  function getInsertBefore(col, clientY) {
+    const cards = [...col.querySelectorAll('.patient-card:not(.dragging)')];
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return card;
+    }
+    return null;
+  }
+
+  columns.forEach(col => {
+    col.addEventListener('dragover', (e) => {
+      if (!dragged) return;
+      e.preventDefault();
+      col.classList.add('drop-target');
+      const insertBefore = getInsertBefore(col, e.clientY);
+      if (insertBefore == null) col.appendChild(dragged);
+      else col.insertBefore(dragged, insertBefore);
+    });
+    col.addEventListener('dragleave', (e) => {
+      if (e.currentTarget === col && !col.contains(e.relatedTarget)) {
+        col.classList.remove('drop-target');
+      }
+    });
+    col.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      col.classList.remove('drop-target');
+      if (!dragged) return;
+      const patientId = dragged.dataset.patientId;
+      const newPriority = col.dataset.priority;
+      const orderInCol = [...col.querySelectorAll('.patient-card')].map(c => c.dataset.patientId);
+      console.log('[drag] drop', patientId, '→', newPriority, 'col order:', orderInCol);
+
+      // 先處理優先度變更
+      const p = patientsList.find(x => x.id === patientId);
+      if (p && PR.normalize(p.priority) !== newPriority) {
+        await Repo.updateFieldsRaw(patientId, {priority: newPriority});
+      }
+      // 依新順序重寫 sort_order(間隔 10,留排序空間)
+      for (let i = 0; i < orderInCol.length; i++) {
+        await Repo.updateFieldsRaw(orderInCol[i], {sort_order: i * 10});
+      }
+      render();
+    });
+  });
+
+  columns.forEach(col => {
+    col.querySelectorAll('.patient-card').forEach(card => {
+      card.setAttribute('draggable', 'true');
+      card.addEventListener('dragstart', (e) => {
+        dragged = card;
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', card.dataset.patientId); } catch (_) {}
+      });
+      card.addEventListener('dragend', () => {
+        if (dragged) dragged.classList.remove('dragging');
+        dragged = null;
+        columns.forEach(c => c.classList.remove('drop-target'));
+      });
+    });
+  });
+}
+
+// ---------- ADD PATIENT (manual) ----------
+V.add_patient = async function (app) {
+  app.innerHTML = `
+    ${renderNavbar('add_patient')}
+    <div class="max-w-md mx-auto p-6">
+      <h1 class="text-2xl font-bold mb-4">✚ 新增病人</h1>
+      <p class="muted text-sm mb-4">班中新收或暫留病人。只需床位 + 姓名即可建立,其他欄位進詳情頁再補。</p>
+      <div class="card">
+        <label>床位 *</label>
+        <input type="text" id="ap_bed" placeholder="例:113 或 M07" autofocus>
+        <label class="mt-3">姓名 *</label>
+        <input type="text" id="ap_name" placeholder="例:王小明">
+        <div class="grid mt-3" style="grid-template-columns: 1fr 1fr; gap: 8px;">
+          <div>
+            <label>性別(選填)</label>
+            <select id="ap_gender">
+              <option value="">—</option>
+              <option value="M">M 男</option>
+              <option value="F">F 女</option>
+            </select>
+          </div>
+          <div>
+            <label>年齡(選填)</label>
+            <input type="number" id="ap_age" min="0" max="120" step="1">
+          </div>
+        </div>
+        <label class="mt-3">主訴(選填)</label>
+        <input type="text" id="ap_cc" placeholder="例:胸痛 2 小時">
+        <p id="ap_msg" class="mt-2 text-sm" style="color:var(--critical);"></p>
+        <div class="flex gap-2 mt-4">
+          <button class="btn flex-1" id="ap_cancel">取消</button>
+          <button class="btn btn-primary flex-1" id="ap_save">新增並進入詳情</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const msg = (s) => { document.getElementById('ap_msg').textContent = s; };
+  document.getElementById('ap_cancel').onclick = () => App.goto('my_list');
+  document.getElementById('ap_save').onclick = async () => {
+    const bed = document.getElementById('ap_bed').value.trim();
+    const name = document.getElementById('ap_name').value.trim();
+    if (!bed) return msg('床位必填');
+    if (!name) return msg('姓名必填');
+    const ageRaw = document.getElementById('ap_age').value;
+    const p = Repo.newPatient({
+      bed,
+      name,
+      gender: document.getElementById('ap_gender').value || null,
+      age: ageRaw ? parseInt(ageRaw, 10) : null,
+      chief_complaint: document.getElementById('ap_cc').value.trim(),
+      manually_added: true,
+      in_my_list: true,
+    });
+    console.log('[UI] add_patient', p.id, 'bed=', p.bed);
+    await Repo.save(p);
+    U.toast('已新增,跳轉詳情');
+    App.goto('patient_detail', {patientId: p.id});
+  };
+
+  // Enter 提交
+  ['ap_bed', 'ap_name', 'ap_cc'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('ap_save').click();
+    });
+  });
+};
+
+// ---------- PATIENT DETAIL ----------
+V.patient_detail = async function (app) {
+  const p = await Repo.get(App.state.patientId);
+  if (!p) {
+    app.innerHTML = renderNavbar('my_list') +
+      '<div class="p-6"><p class="muted">病人不存在。</p><button class="btn mt-4" onclick="App.goto(\'my_list\')">← 返回</button></div>';
+    bindNavbar();
+    return;
+  }
+
+  const tasks = await Repo.tasks(p.id);
+  tasks.sort((a, b) => (a.completed - b.completed) || (a.created_at.localeCompare(b.created_at)));
+  const openTasks = tasks.filter(t => !t.completed);
+  const doneTasks = tasks.filter(t => t.completed);
+
+  // (hisBlock 已移除 — 詳情頁不再顯示 HIS 唯讀區,只保留可編輯的主訴+診療計畫)
+
+  app.innerHTML = `
+    ${renderNavbar('my_list')}
+    <div class="max-w-5xl mx-auto p-6">
+      <button class="btn btn-sm mb-3" onclick="App.goto('my_list')">← 返回我的清單</button>
+
+      <div class="card">
+        <div class="flex justify-between items-start gap-4 flex-wrap">
+          <div style="min-width:0;">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+              <span class="visit-icon" id="visitToggle" title="${p.visited ? '已查房(點擊取消)' : '未查房(點擊標記)'}">${p.visited ? '✅' : '🔵'}</span>
+              <span>床</span>
+              <span id="bedDisplay" style="color:var(--primary); border-bottom: 1px dashed var(--primary); cursor:pointer;" title="點擊編輯">${U.escapeHtml(p.bed)}</span>
+              <span>｜</span>
+              <span>${U.escapeHtml(p.name || '—')}</span>
+            </h1>
+            <div id="bedEditRow" style="display:none;" class="mt-2 flex gap-2 items-center">
+              <input type="text" id="bedInput" value="${U.escapeHtml(p.bed)}" style="width:120px;">
+              <button class="btn btn-sm btn-primary" id="bedSave">💾 存</button>
+              <button class="btn btn-sm" id="bedCancel">取消</button>
+            </div>
+            <div class="muted2 text-sm mt-1">
+              ${p.age||''}${p.gender||''} ${p.triage_level?'L'+p.triage_level:''}
+              ${p.attending_doctor ? '· 主治 ' + U.escapeHtml(p.attending_doctor) : ''}
+              ${p.arrival_time ? '· 到院 ' + new Date(p.arrival_time).toLocaleString('zh-TW', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''}
+            </div>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <select id="priSel" style="width:auto">
+              ${PR.ALL.map(k => `<option value="${k}" ${p.priority===k?'selected':''}>${PR.LABEL[k]}</option>`).join('')}
+            </select>
+            <button class="btn" id="btnDischarge">📤 移到已出院</button>
+            <button class="btn" id="btnRemove">🗑️ 從我的清單移除</button>
+          </div>
+        </div>
+
+        <h2 class="section-title mt-5">
+          📝 主訴 + 診療計畫
+          <span class="muted text-xs" id="savedTag"></span>
+          ${p.chief_complaint_edited ? '<span class="muted2 text-xs" style="margin-left:6px;">(已編輯 — 下次匯入不覆蓋)</span>' : ''}
+        </h2>
+        <textarea id="ccArea" rows="10" placeholder="可自由編輯,追加診療計畫、處置進度等。自動儲存。&#10;&#10;編輯後下次匯入 PDF 不會覆蓋此欄位。">${U.escapeHtml(p.chief_complaint || '')}</textarea>
+
+        <h2 class="section-title">✅ 任務清單</h2>
+        <button class="btn mb-3" id="showAddTask">➕ 新增任務</button>
+        <div id="addTaskFormContainer"></div>
+
+        <div id="openTasks">
+          ${openTasks.length === 0 ? '<p class="muted text-sm">尚無未完成任務</p>' : openTasks.map(taskHtml).join('')}
+        </div>
+
+        ${doneTasks.length > 0 ? `
+          <h3 class="muted2 text-sm mt-5 mb-2">━━━ 已完成 ${doneTasks.length} ━━━</h3>
+          ${doneTasks.map(taskHtml).join('')}
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  // Priority change
+  document.getElementById('priSel').onchange = async (e) => {
+    await Repo.update(p.id, {priority: e.target.value});
+    U.toast('已更新優先度');
+  };
+
+  // Bed edit (click display → input)
+  const bedDisplay = document.getElementById('bedDisplay');
+  const bedEditRow = document.getElementById('bedEditRow');
+  const bedInput = document.getElementById('bedInput');
+  bedDisplay.onclick = () => {
+    bedDisplay.parentElement.style.display = 'none';
+    bedEditRow.style.display = 'flex';
+    bedInput.focus();
+    bedInput.select();
+  };
+  document.getElementById('bedCancel').onclick = () => {
+    bedInput.value = p.bed;
+    bedEditRow.style.display = 'none';
+    bedDisplay.parentElement.style.display = '';
+  };
+  document.getElementById('bedSave').onclick = async () => {
+    const newBed = bedInput.value.trim();
+    if (!newBed) { U.toast('床位不能空白'); return; }
+    if (newBed === p.bed) {
+      bedEditRow.style.display = 'none';
+      bedDisplay.parentElement.style.display = '';
+      return;
+    }
+    await Repo.update(p.id, {bed: newBed});
+    U.toast('床位已更新:' + p.bed + ' → ' + newBed);
+    render();
+  };
+  bedInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') document.getElementById('bedSave').click();
+    if (e.key === 'Escape') document.getElementById('bedCancel').click();
+  });
+
+  // Visit toggle
+  document.getElementById('visitToggle').onclick = async () => {
+    const newVal = !p.visited;
+    await Repo.updateFieldsRaw(p.id, {
+      visited: newVal,
+      visited_at: newVal ? U.nowIso() : null,
+    });
+    U.toast(newVal ? '已標記為已查房' : '已取消查房標記');
+    render();
+  };
+
+  // 主訴 + 診療計畫 auto-save(編輯即標記 chief_complaint_edited = true)
+  const ccArea = document.getElementById('ccArea');
+  const savedTag = document.getElementById('savedTag');
+  const saveCc = U.debounce(async () => {
+    await Repo.update(p.id, {
+      chief_complaint: ccArea.value,
+      chief_complaint_edited: true,
+    });
+    savedTag.textContent = '✓ ' + new Date().toLocaleTimeString('zh-TW', {hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' 已儲存';
+  }, 600);
+  ccArea.addEventListener('input', () => { savedTag.textContent = '儲存中…'; saveCc(); });
+
+  // Discharge
+  document.getElementById('btnDischarge').onclick = async () => {
+    await Repo.update(p.id, {discharged: true, in_my_list: false, discharged_at: U.nowIso()});
+    U.toast('已移到已出院');
+    App.goto('my_list');
+  };
+  document.getElementById('btnRemove').onclick = async () => {
+    await Repo.update(p.id, {in_my_list: false});
+    U.toast('已從我的清單移除');
+    App.goto('my_list');
+  };
+
+  // Add task
+  document.getElementById('showAddTask').onclick = () => {
+    const c = document.getElementById('addTaskFormContainer');
+    if (c.innerHTML) { c.innerHTML = ''; return; }
+    c.innerHTML = taskFormHtml(null);
+    bindTaskForm(c, p.id, null);
+  };
+
+  // Task row actions — checkbox toggles via onchange
+  app.querySelectorAll('[data-task-toggle]').forEach(el => {
+    el.onchange = async () => {
+      const id = el.dataset.taskToggle;
+      const t = tasks.find(x => x.id === id);
+      if (!t) return;
+      t.completed = el.checked;
+      t.completed_at = t.completed ? U.nowIso() : null;
+      t.updated_at = U.nowIso();
+      await Repo.saveTask(t);
+      render();
+    };
+  });
+  app.querySelectorAll('[data-task-edit]').forEach(el => el.onclick = () => {
+    const id = el.dataset.taskEdit;
+    const row = document.querySelector(`[data-task-row="${id}"]`);
+    const t = tasks.find(x => x.id === id);
+    const editor = document.createElement('div');
+    editor.innerHTML = taskFormHtml(t);
+    row.insertAdjacentElement('afterend', editor);
+    bindTaskForm(editor, p.id, t);
+  });
+  app.querySelectorAll('[data-task-del]').forEach(el => el.onclick = async () => {
+    if (!confirm('刪除此任務?')) return;
+    await Repo.deleteTask(el.dataset.taskDel);
+    render();
+  });
+};
+
+function taskHtml(t) {
+  const pr = PR.normalize(t.priority);
+  const resp = t.responsible === 'others' ? '他人' : '我';
+  return `
+    <div class="card mb-2" data-task-row="${t.id}">
+      <div class="flex items-start gap-3">
+        <input type="checkbox" class="task-check" data-task-toggle="${t.id}" ${t.completed?'checked':''} style="margin-top:4px;">
+        <div class="flex-1" style="min-width:0;">
+          <div class="font-semibold task-text ${t.completed?'done':''}" style="color:${t.completed?'var(--muted)':PR.COLOR[pr]}">${PR.ICON[pr]} ${U.escapeHtml(t.description)}</div>
+          <div class="muted2 text-xs mt-1">${PR.LABEL[pr]}　·　${resp}</div>
+        </div>
+        <div class="flex gap-1">
+          <button class="btn btn-sm" data-task-edit="${t.id}">編輯</button>
+          <button class="btn btn-sm" data-task-del="${t.id}">🗑️</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function taskFormHtml(existing) {
+  const e = existing || {priority: PR.ROUTINE, description: '', responsible: 'me'};
+  return `
+    <div class="card mb-3" style="border: 1px solid var(--primary);">
+      <div class="grid" style="grid-template-columns: 1fr 1fr; gap: 8px;">
+        <div>
+          <label>優先度</label>
+          <select data-tf="priority">
+            ${PR.ALL.map(k => `<option value="${k}" ${e.priority===k?'selected':''}>${PR.LABEL[k]}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label>責任</label>
+          <select data-tf="responsible">
+            <option value="me" ${e.responsible==='me'?'selected':''}>我</option>
+            <option value="others" ${e.responsible==='others'?'selected':''}>他人</option>
+          </select>
+        </div>
+      </div>
+      <div class="mt-2">
+        <label>任務描述 * <span class="muted2 text-xs">(等待條件可直接寫在後面,例:會診精神科(等回電))</span></label>
+        <input type="text" data-tf="description" value="${U.escapeHtml(e.description)}" placeholder="例:會診感染科(等回電)" autofocus>
+      </div>
+      <div class="flex gap-2 mt-3 justify-end">
+        <button class="btn btn-sm" data-tf-cancel>取消</button>
+        <button class="btn btn-sm btn-primary" data-tf-save>💾 儲存</button>
+      </div>
+    </div>
+  `;
+}
+
+function bindTaskForm(container, patientId, existing) {
+  const val = (k) => container.querySelector(`[data-tf="${k}"]`).value;
+  container.querySelector('[data-tf-cancel]').onclick = () => {
+    if (existing) container.remove(); else container.innerHTML = '';
+  };
+  container.querySelector('[data-tf-save]').onclick = async () => {
+    const desc = val('description').trim();
+    if (!desc) { U.toast('描述必填'); return; }
+    if (existing) {
+      existing.priority = val('priority');
+      existing.description = desc;
+      existing.responsible = val('responsible');
+      existing.updated_at = U.nowIso();
+      console.log('[UI] save task (edit)', existing.id);
+      await Repo.saveTask(existing);
+    } else {
+      const t = Repo.newTask({
+        patient_id: patientId,
+        priority: val('priority'),
+        description: desc,
+        responsible: val('responsible'),
+      });
+      console.log('[UI] save task (new)', t.id, 'patient=', patientId);
+      await Repo.saveTask(t);
+    }
+    render();
+  };
+  // Enter 送出
+  container.querySelector('[data-tf="description"]').addEventListener('keydown', e => {
+    if (e.key === 'Enter') container.querySelector('[data-tf-save]').click();
+  });
+}
+
+// ---------- EXPORT ----------
+V.export = async function (app) {
+  const patients = await Repo.listInMyList();
+
+  app.innerHTML = `
+    ${renderNavbar('export')}
+    <div class="max-w-5xl mx-auto p-6">
+      <h1 class="text-2xl font-bold mb-4">⬇️ 匯出交班單</h1>
+      ${patients.length === 0 ? `
+        <div class="card text-center p-8">
+          <p class="muted">我的清單是空的,沒東西可匯出。</p>
+        </div>
+      ` : `
+        <div class="grid mb-4" style="grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
+          <div class="card">
+            <label>交班醫師</label>
+            <input type="text" id="doctor" placeholder="(可空白)">
+          </div>
+          <div class="card">
+            <label>姓名顯示</label>
+            <select id="nameMode">
+              <option value="surname">姓 + X(預設)</option>
+              <option value="full">完整</option>
+              <option value="mask">完全遮蔽</option>
+            </select>
+          </div>
+          <div class="card">
+            <label>病歷號顯示</label>
+            <select id="chartMode">
+              <option value="last4">後 4 碼(預設)</option>
+              <option value="full">完整</option>
+              <option value="mask">完全遮蔽</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex gap-2 mb-3">
+          <button class="btn btn-primary" id="btnDownload">⬇️ 下載 .txt</button>
+          <button class="btn" id="btnCopy">📋 複製到剪貼簿</button>
+        </div>
+
+        <h2 class="section-title">預覽</h2>
+        <textarea id="preview" rows="22" style="font-family: Menlo, Consolas, monospace; font-size: 13px;"></textarea>
+      `}
+    </div>
+  `;
+  if (patients.length === 0) { bindNavbar(); return; }
+
+  const render_ = async () => {
+    const doctor = document.getElementById('doctor').value;
+    const nameMode = document.getElementById('nameMode').value;
+    const chartMode = document.getElementById('chartMode').value;
+    const doc = await buildHandoverDoc(patients, {doctor, nameMode, chartMode});
+    document.getElementById('preview').value = doc;
+  };
+  document.getElementById('doctor').addEventListener('input', U.debounce(render_, 200));
+  document.getElementById('nameMode').onchange = render_;
+  document.getElementById('chartMode').onchange = render_;
+  await render_();
+
+  document.getElementById('btnDownload').onclick = async () => {
+    const doc = document.getElementById('preview').value;
+    const ts = new Date().toISOString().replace(/[-:]/g, '').substring(0, 13).replace('T', '_');
+    const blob = new Blob([doc], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `handover_${ts}.txt`;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    U.toast('已下載');
+  };
+  document.getElementById('btnCopy').onclick = async () => {
+    const doc = document.getElementById('preview').value;
+    try {
+      await navigator.clipboard.writeText(doc);
+      U.toast('已複製到剪貼簿');
+    } catch (e) {
+      // fallback
+      const ta = document.getElementById('preview');
+      ta.select();
+      document.execCommand('copy');
+      U.toast('已複製(fallback)');
+    }
+  };
+};
+
+// 統一姓名遮罩:預設「姓 + X」(大寫)。export 時可傳 'full' / 'mask' 覆寫
+function maskName(name, mode) {
+  if (!name) return '';
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+  if (mode === 'full') return trimmed;
+  if (mode === 'mask') return 'X'.repeat([...trimmed.replace(/\s+/g, '')].length);
+  const chars = [...trimmed.replace(/\s+/g, '')];  // 去掉中間空白再取第一個字元
+  return chars[0] + 'X';
+}
+
+function maskChart(ch, mode) {
+  if (!ch) return '';
+  if (mode === 'full') return ch;
+  if (mode === 'mask') return '*'.repeat(ch.length);
+  if (ch.length <= 4) return ch;
+  return '*'.repeat(ch.length - 4) + ch.slice(-4);
+}
+
+async function buildHandoverDoc(patients, opts) {
+  const ts = new Date().toLocaleString('zh-TW', {hour12:false}).replace(/\//g, '-');
+  const doctor = opts.doctor || '—';
+
+  // Compute effective priority per patient (三階,舊 waiting → routine)
+  const metas = await Promise.all(patients.map(async (p) => {
+    const tasks = await Repo.tasks(p.id);
+    return { p, tasks, effPr: PR.normalize(p.priority) };
+  }));
+
+  const buckets = {critical:[], urgent:[], routine:[]};
+  for (const m of metas) (buckets[m.effPr] || buckets.routine).push(m);
+
+  // 每組依床號排序 — 床號有數字也可能有字母 (如 601),嘗試以數字比較再 fallback 字典
+  const bedKey = (bed) => {
+    const n = parseInt(bed, 10);
+    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+  };
+  for (const pr of PR.ALL) {
+    buckets[pr].sort((a, b) => {
+      const na = bedKey(a.p.bed), nb = bedKey(b.p.bed);
+      if (na !== nb) return na - nb;
+      return (a.p.bed || '').localeCompare(b.p.bed || '');
+    });
+  }
+
+  const counts = Object.fromEntries(PR.ALL.map(k => [k, buckets[k].length]));
+  const total = patients.length;
+
+  // 多行欄位:保留換行,接續行縮排 4 空格
+  const fmtMulti = (label, text) => {
+    const trimmed = (text || '').trim();
+    if (!trimmed) return null;
+    const parts = trimmed.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (parts.length === 1) return `${label}:${parts[0]}`;
+    return `${label}:\n` + parts.map(p => '    ' + p).join('\n');
+  };
+
+  const patientBlock = (m) => {
+    const p = m.p;
+    const name = maskName(p.name, opts.nameMode);
+    const chart = maskChart(p.chart_no, opts.chartMode);
+    const demoParts = [];
+    if (p.age != null) demoParts.push(`${p.age}${p.gender || ''}`);
+    else if (p.gender) demoParts.push(p.gender);
+    if (p.triage_level) demoParts.push(`${p.triage_level}級`);
+    const demo = demoParts.join(' ');
+    const arrival = p.arrival_time ? new Date(p.arrival_time).toLocaleString('zh-TW',
+      {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}) : '';
+
+    const headerBits = [`[${p.bed}]`, name];
+    if (demo) headerBits.push(demo);
+    if (chart) headerBits.push('(' + chart + ')');
+    const lines = [headerBits.filter(Boolean).join(' ')];
+    if (arrival || p.attending_doctor) {
+      const meta = [];
+      if (arrival) meta.push('到院 ' + arrival);
+      if (p.attending_doctor) meta.push('主治 ' + p.attending_doctor);
+      lines.push('  ' + meta.join('  '));
+    }
+    const cc = fmtMulti('主訴 + 診療計畫', p.chief_complaint); if (cc) lines.push(cc);
+    const open = m.tasks.filter(t => !t.completed);
+    if (open.length > 0) {
+      lines.push('✅ 待辦:');
+      for (const t of open) {
+        const pr = PR.normalize(t.priority);
+        lines.push(`    [ ] ${PR.ICON[pr]} ${t.description}`);
+      }
+    }
+    return lines.filter(Boolean).join('\n');
+  };
+
+  const sep = '═'.repeat(55);
+  let out = [
+    sep,
+    `  交班單  ${ts}  馬偕急診`,
+    sep,
+    '',
+    `交班醫師:${doctor}`,
+    `病人總數:${total}  (🔴 ${counts.critical} / 🟡 ${counts.urgent} / 🟢 ${counts.routine})`,
+  ].join('\n');
+
+  for (const pr of PR.ALL) {
+    if (buckets[pr].length === 0) continue;
+    out += `\n\n─── ${PR.LABEL[pr]} (${buckets[pr].length}) ───\n\n`;
+    out += buckets[pr].map(patientBlock).join('\n\n');
+  }
+  out += `\n\n${sep}\n  結束\n${sep}\n`;
+  return out;
+}
+
+/* ================================================================
+   Module: RENDER (dispatcher)
+   ================================================================ */
+async function render() {
+  const app = document.getElementById('app');
+  const page = App.state.page;
+
+  if (!App.state.loggedIn && page !== 'login') {
+    App.state.page = 'login';
+    return render();
+  }
+
+  const fn = V[page];
+  if (!fn) {
+    app.innerHTML = `<p class="p-6">未知頁面: ${U.escapeHtml(page)}</p>`;
+    return;
+  }
+  await fn(app);
+  bindNavbar();
+  App.resetIdle();
+}
+window.App = App;  // for inline onclick in error states
+window.render = render;
+
+/* ================================================================
+   BOOT
+   ================================================================ */
+async function runMigrations() {
+  let cur = parseInt(await DB.metaGet('migration_version') || '0', 10);
+
+  if (cur < 1) {
+    console.log('[migrate] v1 start');
+    // Tasks: 把 waiting_for 併入 description,移除 due_time
+    const tasks = await DB.allTasksRaw();
+    let tc = 0;
+    for (const t of tasks) {
+      let changed = false;
+      if (t.waiting_for) {
+        const appendix = '(等' + t.waiting_for + ')';
+        if (!String(t.description || '').includes(appendix)) {
+          t.description = (t.description || '') + appendix;
+        }
+        changed = true;
+      }
+      if ('waiting_for' in t) { delete t.waiting_for; changed = true; }
+      if ('due_time' in t) { delete t.due_time; changed = true; }
+      if (changed) { await DB.putTask(t); tc++; }
+    }
+    console.log('[migrate] v1 tasks updated:', tc);
+
+    // Patients: 補 sort_order 和 visited
+    const patients = await DB.allPatientsRaw();
+    let pc = 0;
+    for (const p of patients) {
+      let changed = false;
+      if (p.sort_order == null) {
+        const n = parseInt(p.bed, 10);
+        p.sort_order = Number.isFinite(n) ? n : 999900;
+        changed = true;
+      }
+      if (p.visited == null) {
+        p.visited = !!p.manually_added;
+        changed = true;
+      }
+      if (changed) { await DB.putPatient(p); pc++; }
+    }
+    console.log('[migrate] v1 patients updated:', pc);
+
+    cur = 1;
+    await DB.metaSet('migration_version', '1');
+    console.log('[migrate] v1 done');
+  }
+
+  if (cur < 2) {
+    console.log('[migrate] v2 start');
+    // 將舊的 handover_notes 內容併入 chief_complaint,並清空 handover_notes
+    // 同時補 chief_complaint_edited 預設值
+    const patients = await DB.allPatientsRaw();
+    let pc = 0;
+    for (const p of patients) {
+      let changed = false;
+      const hn = p.handover_notes;
+      const hnNonEmpty = hn != null && String(hn).trim() !== '';
+      if (hnNonEmpty) {
+        const existingCc = (p.chief_complaint || '').trim();
+        const merged = existingCc
+          ? `${existingCc}\n\n---\n\n${String(hn).trim()}`
+          : String(hn).trim();
+        p.chief_complaint = merged;
+        p.chief_complaint_edited = true;  // 合併過視為已編輯
+        p.handover_notes = null;
+        changed = true;
+      } else if (p.handover_notes !== null && p.handover_notes !== undefined) {
+        p.handover_notes = null;
+        changed = true;
+      }
+      if (p.chief_complaint_edited == null) {
+        p.chief_complaint_edited = false;
+        changed = true;
+      }
+      if (changed) { await DB.putPatient(p); pc++; }
+    }
+    console.log('[migrate] v2 patients updated:', pc);
+
+    cur = 2;
+    await DB.metaSet('migration_version', '2');
+    console.log('[migrate] v2 done');
+  }
+}
+
+(async function boot() {
+  await DB.open();
+
+  // 24h auto-purge check
+  const last = await DB.metaGet('last_activity_at');
+  if (last && (Date.now() - new Date(last).getTime()) > 24 * 3600 * 1000) {
+    await DB.wipeEverything();
+    alert('偵測到超過 24 小時未活動,資料已自動清除。請重建 master password。');
+  }
+
+  try {
+    await runMigrations();
+  } catch (e) {
+    console.error('[migrate] failed:', e);
+  }
+
+  App.installIdleListeners();
+  App.state.page = 'login';
+  render();
+})();
+
+})();  // end IIFE
+</script>
+</body>
+</html>
